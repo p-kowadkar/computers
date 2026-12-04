@@ -41,6 +41,7 @@ __all__ = [
 ]
 
 KEY_VAR = "OPENROUTER_API_KEY"
+_LOG_LOCK = threading.Lock()
 URL = "https://openrouter.ai/api/v1/chat/completions"
 
 
@@ -165,7 +166,7 @@ class Gateway:
         self.transport = transport or HttpxTransport()
         self.env = os.environ if env is None else env
         self.run_id = run_id
-        self._lock = threading.Lock()
+        self.records: list[dict[str, Any]] = []  # every call this gateway made, for a case file's provenance
 
     # ------------------------------------------------------------------ files
     def _path(self, key: str) -> Path:
@@ -174,8 +175,9 @@ class Gateway:
     def _log(self, **row: Any) -> None:
         row = {"ts": round(time.time(), 3), "run_id": self.run_id, "model": self.cfg.model, "provider": self.cfg.provider, **row}
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, open(self.log_path, "a") as f:
+        with _LOG_LOCK, open(self.log_path, "a") as f:  # one lock for every gateway, so gateways may share a log file
             f.write(json.dumps(row) + "\n")
+        self.records.append(row)
 
     def _write_cache(self, key: str, entry: dict) -> None:
         path = self._path(key)
@@ -279,12 +281,15 @@ class Shim:
                     messages, fmt = body["messages"], body.get("response_format")
                 except (ValueError, KeyError):
                     return self._send(400, {"error": {"message": "bad request"}})
+                # Statuses NOOA does not retry (it retries 408, 429 and 5xx up to 3 times), so every retry is our decision.
                 try:
                     c = shim.gateway.complete(messages, response_format=fmt)
                 except CapReached as exc:
                     return self._send(402, {"error": {"message": str(exc), "type": "cap_reached"}})
+                except MissingKey as exc:
+                    return self._send(401, {"error": {"message": str(exc), "type": "missing_key"}})
                 except LLMError as exc:
-                    return self._send(502, {"error": {"message": str(exc), "type": "upstream"}})
+                    return self._send(422, {"error": {"message": str(exc), "type": "upstream"}})
                 self._send(200, {
                     "id": f"shim-{c.cache_key[:12]}", "object": "chat.completion", "created": int(time.time()), "model": c.model,
                     "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": c.text}}],

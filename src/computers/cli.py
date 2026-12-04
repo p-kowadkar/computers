@@ -305,6 +305,17 @@ def cmd_crew(args: argparse.Namespace) -> int:
     import os
     import time
 
+    if args.action == "run":
+        return _crew_run(args)
+    if args.action == "compare":
+        from computers.crew import run as CR
+
+        rep = Path(args.data_dir) / "reports"
+        a, b = CR.load_report(rep / "crew-run-nooa.json"), CR.load_report(rep / "crew-run-fallback.json")
+        c = CR.compare(a, b)
+        (rep / "crew-compare.json").write_text(json.dumps(c, indent=1) + "\n")
+        print(CR.format_comparison(c))
+        return 0
     data_dir = Path(args.data_dir)
     cfg = L.ModelConfig(args.model, args.provider, args.price_in, args.price_out, max_tokens=args.max_tokens,
                         reasoning={"enabled": False} if args.reasoning == "off" else None)
@@ -341,6 +352,42 @@ def cmd_crew(args: argparse.Namespace) -> int:
         spike.save_packets([*packets, *([reference] if reference else [])], Path(args.fixtures) / "packets")
         n = spike.write_fixtures(cache_dir, logs, args.fixtures)
         print(f"wrote {n} cached responses and the packets to {args.fixtures}")
+    return 0
+
+
+def _crew_run(args: argparse.Namespace) -> int:
+    import os
+
+    from computers.crew import fleming
+    from computers.crew import llm as L
+    from computers.crew import run as CR
+    from computers.data.snapshot import SnapshotStore
+
+    data_dir = Path(args.data_dir)
+    cfg = L.ModelConfig(args.model, args.provider, args.price_in, args.price_out, max_tokens=args.max_tokens,
+                        reasoning={"enabled": False} if args.reasoning == "off" else None)  # fmt: skip
+    cache_dir = Path(args.cache_dir) if args.cache_dir else data_dir / "llm_cache"
+    cands = fleming.select(data_dir, args.n)
+    print(f"crew run on {args.base}: {len(cands)} candidates ({sum(c.reference for c in cands)} references), model {cfg.model} via "
+          f"{cfg.provider}, cap ${L.RunBudget().cap_usd:.2f}, cache {cache_dir}")  # fmt: skip
+    if not os.environ.get(L.KEY_VAR):
+        print(f"note: {L.KEY_VAR} is not set, so only cached responses can be used; uncached calls will fail and be recorded")
+    if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
+        print("not run")
+        return 1
+    r = CR.run_crew(cands, base=args.base, cfg=cfg, out_dir=data_dir / "gold" / "case_files", cache_dir=cache_dir,
+                    log_path=data_dir / "llm_log" / f"crew-{args.base}.jsonl", snapshot_digest=SnapshotStore(data_dir).digest(),
+                    concurrency=args.concurrency, review_queue=data_dir / "gold" / "review_queue.jsonl")  # fmt: skip
+    rep = data_dir / "reports"
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / f"crew-run-{args.base}.json").write_text(json.dumps(r, indent=1) + "\n")
+    print(CR.format_report(r))
+    if args.fixtures:
+        from computers.crew import spike
+
+        spike.save_packets([c.packet for c in cands], Path(args.fixtures) / "packets")
+        n = spike.write_fixtures(cache_dir, [data_dir / "llm_log" / f"crew-{args.base}.jsonl"], args.fixtures)
+        print(f"copied {n} cached responses and the packets to {args.fixtures}")
     return 0
 
 
@@ -445,8 +492,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ml.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
     p_ml.set_defaults(func=cmd_ml)
 
-    p_crew = sub.add_parser("crew", help="the crew spike: Maury on NOOA and on the in-house base, through the gateway")
-    p_crew.add_argument("action", choices=["spike"])
+    p_crew = sub.add_parser("crew", help="the crew: spike (Maury only), run (the full debate on N candidates), compare (the two bases)")
+    p_crew.add_argument("action", choices=["spike", "run", "compare"])
+    p_crew.add_argument("--base", choices=["nooa", "fallback"], default="nooa", help="for `run`")
+    p_crew.add_argument("--concurrency", type=int, default=4, help="for `run`: candidates judged at once")
     p_crew.add_argument("--model", default="anthropic/claude-haiku-5.5")
     p_crew.add_argument("--provider", default="anthropic", help="the OpenRouter provider tag to pin")
     p_crew.add_argument("--price-in", type=float, default=0.10, help="US dollars per million input tokens, used if a reply reports no cost")

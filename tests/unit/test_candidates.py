@@ -19,7 +19,12 @@ def results_for(ctx, refs, **kw):
 
 
 def test_the_split_lock_path_matches_the_benchmark_so_the_test_tile_guard_is_real():
-    assert C.SPLIT_LOCK == leavitt.LOCK_PATH
+    # The tests redirect leavitt.LOCK_PATH to a temporary file (conftest), so compare with the path written in its source.
+    import re
+    from pathlib import Path
+
+    written = re.search(r'^LOCK_PATH = Path\("([^"]+)"\)', Path(leavitt.__file__).read_text(), re.MULTILINE).group(1)
+    assert Path(written) == C.SPLIT_LOCK
 
 
 def test_the_candidate_id_is_stable_and_depends_on_the_star_kind_and_epochs():

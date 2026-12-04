@@ -55,6 +55,10 @@
     "decision": "docs/decisions/0005-leavitt-set-v0.md",
     "value": 1.5
   },
+  "debate_max_rebuttals": {
+    "decision": "docs/decisions/0012-crew-debate.md",
+    "value": 1.0
+  },
   "deep_limit_margin_mag": {
     "decision": "docs/decisions/0006-l1-cleaning-and-detrending.md",
     "value": 1.0
@@ -81,6 +85,10 @@
   },
   "l2_filter_min_gain_points": {
     "decision": "docs/decisions/0008-l2-ranker.md",
+    "value": 3.0
+  },
+  "leavitt_unusual_min_triggers": {
+    "decision": "docs/decisions/0012-crew-debate.md",
     "value": 3.0
   },
   "llm_cap_run_usd": {

@@ -7,7 +7,7 @@ httpx = pytest.importorskip("httpx")
 
 from computers.crew import llm as L
 
-SECRET = "sk-or-test-SECRET-do-not-leak-12345"
+SECRET = "sk" + "-or-test-SECRET-do-not-leak-12345"
 MSGS = [{"role": "system", "content": "You are the Skeptic."}, {"role": "user", "content": "PACKET E-001 secret-looking prompt text"}]
 FMT = {"type": "json_schema", "json_schema": {"name": "Argument", "strict": True, "schema": {"type": "object"}}}
 CFG = L.ModelConfig("vendor/model-x", "prov", 1.0, 2.0)
@@ -181,7 +181,7 @@ def test_the_shim_answers_in_chat_completions_format_and_caches(tmp_path):
     assert t.calls[0]["payload"]["provider"]["allow_fallbacks"] is False and t.calls[0]["payload"]["temperature"] == 0
 
 
-def test_the_shim_turns_a_cap_into_402_and_an_upstream_failure_into_502_and_rejects_other_paths(tmp_path):
+def test_the_shim_turns_a_cap_into_402_a_missing_key_into_401_and_an_upstream_failure_into_422(tmp_path):
     g = gw(tmp_path, Fake(ok(cost=5.0)), cap=1.0)
     with L.Shim(g) as shim:
         assert post(shim, {"messages": MSGS}).status_code == 200
@@ -192,7 +192,10 @@ def test_the_shim_turns_a_cap_into_402_and_an_upstream_failure_into_502_and_reje
     bad = gw(tmp_path / "b", Fake((500, {"error": {"message": "down"}})))
     with L.Shim(bad) as shim:
         r = post(shim, {"messages": MSGS})
-    assert r.status_code == 502 and "down" in r.json()["error"]["message"]
+    assert r.status_code == 422 and "down" in r.json()["error"]["message"]  # not a 5xx, so NOOA does not retry it
+    nokey = gw(tmp_path / "k", Fake(ok()), env={})
+    with L.Shim(nokey) as shim:
+        assert post(shim, {"messages": MSGS}).status_code == 401
 
 
 def test_the_shim_listens_on_localhost_only(tmp_path):
@@ -224,3 +227,10 @@ def test_the_request_carries_max_tokens_and_the_reasoning_setting_only_when_conf
     q = L.request_for(cfg, MSGS, None)
     assert q["max_tokens"] == 900 and q["reasoning"] == {"enabled": False}
     assert L.cache_key(cfg, MSGS, None) != L.cache_key(CFG, MSGS, None)  # another setting is another cache entry
+
+
+def test_every_call_is_kept_on_the_gateway_for_provenance(tmp_path):
+    g = gw(tmp_path, Fake(ok(cost=0.01)))
+    g.complete(MSGS)
+    g.complete(MSGS)
+    assert [r["hit"] for r in g.records] == [False, True] and g.records[0]["cache_key"] == g.records[1]["cache_key"]

@@ -100,3 +100,13 @@ Provenance: snapshot digest from the snapshot store, code version, packet versio
 - **Numeric grounding is fragile.** Rounding and units vary. That is why it runs in report-only mode first.
 - **Cost.** Estimated 5 to 8 calls per candidate, 50 candidates, two bases: 500 to 800 calls, well under $1. The per-run cap of $2 stays.
 - **Two sources of nondeterminism:** NOOA's `prompt_cache_key` (dropped from the cache key already) and concurrency order. The cache key does not depend on order, and the report sorts by candidate id.
+
+## Findings during the build
+
+- **NOOA puts the agent's public method signatures, and the schema of every type they name, into the prompt.** Sprint 8's `NooaMaury` inherited `run(packet: ContextPacket)`, so adding a field to `ContextPacket` changed every NOOA prompt and missed the cache. The Sprint 9 NOOA classes hold only their ellipsis methods and take strings; the deterministic methods are on cores outside the class. A test checks that the classes hold nothing else.
+- **NOOA retries 408, 429 and 5xx three times by itself.** The shim answered a gateway failure with 502, so NOOA retried, and a missing key cost 4 attempts with backoff. The shim now answers 401 (missing key), 402 (cap) and 422 (upstream failure), none of which NOOA retries. Every retry is now our decision.
+- **The forbidden-word rule reports in arguments** (see R4.2).
+- **Each candidate has its own gateway** sharing one budget, cache and log file, so its calls can be listed in its case file and attributed to the method that made them.
+- **The Sprint 8 replay is fallback-only now,** because Sprint 8's NOOA prompts embed the old `ContextPacket` schema. The spike harness keeps the Sprint 8 validator (`validate.SPRINT8`).
+- **Fleming's 50:** 17 selected and 33 references; 14 known variables; 25 dips, 9 steps, 7 long-term, 7 outbursts, 2 disappearances. Packets are 1,359 to 2,953 estimated tokens, all under 3,000.
+

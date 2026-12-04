@@ -11,16 +11,32 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 __all__ = [
+    "CAUSES",
+    "REAL_CAUSES",
+    "VERDICTS",
     "Argument",
+    "CaseFile",
     "Claim",
     "ContextPacket",
     "EventDescription",
     "Evidence",
+    "JudgeReply",
+    "PolicyEvent",
+    "Rebuttal",
+    "RemovedClaim",
+    "ShapeNote",
     "StarIdentity",
+    "Summary",
     "Verdict",
 ]
 
-PACKET_VERSION = "v0"
+PACKET_VERSION = "v0"  # the default of the field, so a packet saved before v1 still loads
+VERDICTS = ("real_event", "artifact", "inconclusive")
+REAL_CAUSES = ("real_outburst", "real_dip", "real_longterm")
+CAUSES = (
+    "dust", "scratch", "annotation", "blend", "emulsion_colour", "astrometry_mismatch", "missing_point",
+    "calibration_seam", *REAL_CAUSES, "unknown",
+)  # fmt: skip
 
 
 class _Frozen(BaseModel):
@@ -77,6 +93,7 @@ class ContextPacket(_Frozen):
     packet_version: str = PACKET_VERSION
     cuts: list[str] = Field(default_factory=list)  # what the token budget removed, so nothing is cut silently
     token_estimate: int = 0
+    unavailable: list[str] = Field(default_factory=list)  # blocks this packet does not have, so no agent assumes them
 
     @field_validator("evidence")
     @classmethod
@@ -138,3 +155,89 @@ class Verdict(_Frozen):
         if len(v.split()) > 80:
             raise ValueError("rationale is limited to 80 words")
         return v
+
+
+class ShapeNote(_Frozen):
+    text: str
+    evidence_ids: list[str]
+
+
+class Rebuttal(_Frozen):
+    side: Literal["artifact", "real"]
+    claims: list[Claim]
+
+
+class JudgeReply(_Frozen):
+    """What Cannon returns. The model id and prompt hash are added by the code, never by the model."""
+
+    verdict: Literal["real_event", "artifact", "inconclusive"]
+    cause: Literal[
+        "dust", "scratch", "annotation", "blend", "emulsion_colour", "astrometry_mismatch", "missing_point",
+        "calibration_seam", "real_outburst", "real_dip", "real_longterm", "unknown",
+    ]  # fmt: skip
+    confidence: float
+    evidence_ids: list[str]
+    rationale: str
+
+    @field_validator("confidence")
+    @classmethod
+    def _unit(cls, v: float) -> float:
+        if not 0.0 <= v <= 1.0:
+            raise ValueError("confidence must be between 0 and 1")
+        return v
+
+    @field_validator("rationale")
+    @classmethod
+    def _short(cls, v: str) -> str:
+        if len(v.split()) > 80:
+            raise ValueError("rationale is limited to 80 words")
+        return v
+
+
+class Summary(_Frozen):
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def _short(cls, v: str) -> str:
+        if len(v.split()) > 80:
+            raise ValueError("the summary is limited to 80 words")
+        return v
+
+
+class PolicyEvent(_Frozen):
+    rule: str  # "disappearance_cap", "class_cause_repair", "class_cause_fallback", "unknown_evidence_id"
+    detail: str
+
+
+class RemovedClaim(_Frozen):
+    side: str  # "artifact", "real", "artifact_rebuttal" or "real_rebuttal"
+    text: str
+    evidence_ids: list[str]
+    reason: str
+
+
+class CaseFile(_Frozen):
+    candidate_id: str
+    reference: bool  # True when the budget would not have sent this candidate on
+    base: str  # "nooa" or "fallback"
+    headline: str
+    star: StarIdentity
+    event: EventDescription
+    description: dict[str, Any]
+    shape_note: ShapeNote | None = None
+    evidence: list[Evidence]
+    maury: list[Claim] = Field(default_factory=list)
+    payne: list[Claim] = Field(default_factory=list)
+    maury_rebuttal: list[Claim] = Field(default_factory=list)
+    payne_rebuttal: list[Claim] = Field(default_factory=list)
+    rebuttal_written: bool = False
+    removed: list[RemovedClaim] = Field(default_factory=list)
+    reported: list[RemovedClaim] = Field(default_factory=list)  # what a report-only validator check would have removed
+    verdict: Verdict | None = None
+    policy_events: list[PolicyEvent] = Field(default_factory=list)
+    summary: str = ""
+    provenance: dict[str, Any] = Field(default_factory=dict)
+    unavailable: list[str] = Field(default_factory=list)
+    not_yet_available: list[str] = Field(default_factory=list)
+    failure: str | None = None

@@ -60,6 +60,8 @@ _REGISTRY = [
     Threshold("budget_total", 60.0, "stars", "decided", "7.5"),
     Threshold("l2_filter_min_gain_points", 3.0, "percentage points", "start", "7.4"),
     Threshold("llm_cap_run_usd", 2.0, "US dollars", "start", "8.6"),
+    Threshold("debate_max_rebuttals", 1.0, "rebuttals per side", "start", "8.3"),
+    Threshold("leavitt_unusual_min_triggers", 3.0, "surviving triggers", "start", "8.1"),
     Threshold("source_split_overlap_max", 0.1, "fraction", "start", "6.1"),
     Threshold("blend_max_diff_mag", 0.3, "mag", "start", "6.1"),
     Threshold("shape_outlier_sigma", 3.0, "sigma", "start", "6.1"),

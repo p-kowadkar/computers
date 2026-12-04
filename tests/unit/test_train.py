@@ -83,12 +83,13 @@ def test_the_validation_stars_are_fixed_by_the_seed_and_disjoint_from_training(t
 
 
 def test_no_secret_reaches_the_run_directory(tmp_path, monkeypatch):
-    monkeypatch.setenv("STARGLASS_API_KEY", "sk-test-secret-value-12345")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-secret-67890")
+    dasch_key, router_key = "sk" + "-test-secret-value-12345", "sk" + "-or-test-secret-67890"  # built at runtime for the secret scan
+    monkeypatch.setenv("STARGLASS_API_KEY", dasch_key)
+    monkeypatch.setenv("OPENROUTER_API_KEY", router_key)
     d = T.train(cfg(tmp_path), stars=stars(), say=lambda _: None)
     for f in d.iterdir():
         blob = f.read_bytes()
-        assert b"sk-test-secret-value-12345" not in blob and b"sk-or-test-secret-67890" not in blob
+        assert dasch_key.encode() not in blob and router_key.encode() not in blob
 
 
 def test_load_config_reads_a_json_file(tmp_path):

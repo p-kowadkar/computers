@@ -18,7 +18,7 @@ from computers.crew import llm as L
 from computers.crew.maury import FallbackMaury
 from computers.crew.packet import build_packet
 from computers.crew.schemas import ContextPacket
-from computers.crew.validate import validate
+from computers.crew.validate import SPRINT8, validate
 
 __all__ = ["load_packets", "run_paths", "save_packets", "select_packets", "write_fixtures"]
 
@@ -129,7 +129,7 @@ def run_paths(
             if arg is None:
                 rows.append({"candidate_id": pk.candidate_id, "valid": False, "failure": err})
                 continue
-            v = validate(pk, arg)
+            v = validate(pk, arg, checks=SPRINT8)  # the spike is Sprint 8's harness, so it keeps Sprint 8's validator
             rows.append({
                 "candidate_id": pk.candidate_id, "valid": not v.empty, "needed_stripping": bool(v.removed), "claims_kept": len(v.argument.claims),
                 "claims_removed": [{"text": r.claim.text[:120], "reason": r.reason} for r in v.removed],

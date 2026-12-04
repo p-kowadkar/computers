@@ -20,13 +20,20 @@ from computers.l1.tags import Tag
 from computers.l1.triggers import Trigger, TriggerInput
 from computers.thresholds import THRESHOLDS
 
-__all__ = ["BLOCK_ORDER", "MAX_EVENT_POINTS", "TOKEN_BUDGET", "build_packet", "estimate_tokens", "render"]
+__all__ = ["BLOCK_ORDER", "MAX_EVENT_POINTS", "TOKEN_BUDGET", "TOKEN_BUDGET_V1", "UNAVAILABLE_V1", "build_packet", "estimate_tokens", "render"]
 
 TOKEN_BUDGET = 2500  # plan 8.4 [start]
 MAX_EVENT_POINTS = 30  # block 3 never lists more points than this
 CHARS_PER_TOKEN = 3.5
-BLOCK_ORDER = {"maury": (9, 3, 2, 1)}  # which blocks a role reads first (plan 8.4)
-FIXED_BLOCKS = (1, 9)  # never cut by the budget
+TOKEN_BUDGET_V1 = 3000  # two more blocks than v0
+UNAVAILABLE_V1 = ("block 5 image evidence", "block 6 modern era (Gaia, ZTF)", "block 8 precedents")
+MAX_PLATE_ITEMS = 15
+BLOCK_ORDER = {  # which blocks a role reads first (plan 8.4; block 5 does not exist yet, so the plan's order is shortened)
+    "maury": (9, 4, 3, 2, 1),
+    "payne": (3, 7, 4, 2, 1),
+}
+DEFAULT_ORDER = (1, 2, 3, 4, 7, 9)
+FIXED_BLOCKS = (1, 4, 7, 9)  # never cut by the budget
 MAD_TO_SIGMA = 1.4826
 
 
@@ -143,6 +150,39 @@ def _checks(cand: Mapping[str, Any], trig: Trigger, inp: TriggerInput) -> list[t
     return [(9, "check", {"check": name, "status": "flag" if flag else "pass", **detail}) for name, flag, detail in rows]
 
 
+def _block4(ensemble: Mapping[str, Any] | None) -> tuple[list[tuple[int, str, dict]], str | None]:
+    """Neighbours: how the comparison ensemble behaved. `ensemble` is built by Fleming from the detrending offsets."""
+    if ensemble is None:
+        return [(4, "ensemble", {"available": False, "reason": "no ensemble information was supplied for this candidate"})], None
+    head = {
+        "pool_size": int(ensemble["pool_size"]), "colour_cut": bool(ensemble["colour_cut"]), "detrended": bool(ensemble["detrended"]),
+        "reason": ensemble.get("reason"), "plates_in_curve": int(ensemble["n_plates"]),
+        "abs_plate_offset_median_mag": _r(ensemble.get("abs_offset_median")), "abs_plate_offset_p95_mag": _r(ensemble.get("abs_offset_p95")),
+    }  # fmt: skip
+    plates = list(ensemble.get("plates") or [])
+    note = None
+    if len(plates) > MAX_PLATE_ITEMS:
+        order = sorted(range(len(plates)), key=lambda i: -abs(plates[i]["offset_mag"] if plates[i]["offset_mag"] is not None else 0.0))
+        keep = set(order[: MAX_PLATE_ITEMS // 2])
+        rest = [i for i in range(len(plates)) if i not in keep]
+        pick = np.linspace(0, len(rest) - 1, MAX_PLATE_ITEMS - len(keep)).round().astype(int)
+        keep |= {rest[i] for i in pick}
+        note = f"block 4 lists {len(keep)} of the {len(plates)} plates of the event (the largest offsets and an even sample)"
+        plates = [plates[i] for i in sorted(keep)]
+    out = [(4, "ensemble", head)]
+    out += [(4, "plate_offset", {"plate": p["plate"], "offset_mag": _r(p["offset_mag"]), "comparisons": int(p["comparisons"])}) for p in plates]
+    return out, note
+
+
+def _block7(vsx: Mapping[str, Any] | None) -> list[tuple[int, str, dict]]:
+    if not vsx:
+        return [(7, "vsx", {"match": False, "note": "no match in the local VSX match table"})]
+    return [(7, "vsx", {
+        "match": True, "name": vsx.get("vsx_name"), "type": vsx.get("vsx_type"), "period_d": _r(vsx.get("vsx_period_d")),
+        "amplitude_mag": _r(vsx.get("vsx_amplitude_mag")), "separation_arcsec": _r(vsx.get("sep_arcsec"), 2),
+    })]  # fmt: skip
+
+
 # ----------------------------------------------------------------------------- packet
 
 
@@ -157,13 +197,28 @@ def _tokens(packet: ContextPacket) -> int:
 
 
 def build_packet(
-    candidate: Mapping[str, Any], star: Mapping[str, Any], trigger: Trigger, inp: TriggerInput, *, budget: int = TOKEN_BUDGET
+    candidate: Mapping[str, Any],
+    star: Mapping[str, Any],
+    trigger: Trigger,
+    inp: TriggerInput,
+    *,
+    budget: int | None = None,
+    v1: bool = False,
+    ensemble: Mapping[str, Any] | None = None,
+    vsx: Mapping[str, Any] | None = None,
 ) -> ContextPacket:
-    """The packet of one candidate. `candidate` has `candidate_id`, `l2_score` and `l1_flags`; `star` is a stars-table row."""
+    """The packet of one candidate. `candidate` has `candidate_id`, `l2_score` and `l1_flags`; `star` is a stars-table row.
+
+    `v1=True` adds block 4 (from `ensemble`) and block 7 (from `vsx`), lists the blocks that are not available, and
+    allows 3,000 tokens. Without it the result is the Sprint 8 packet, unchanged.
+    """
+    budget = (TOKEN_BUDGET_V1 if v1 else TOKEN_BUDGET) if budget is None else budget
     b1, b2 = _block1(candidate, star, trigger), _block2(inp)
     b3, note3 = _block3(trigger, inp)
     b9 = _checks(candidate, trigger, inp)
-    cuts: list[str] = [note3] if note3 else []
+    b4, note4 = _block4(ensemble) if v1 else ([], None)
+    b7 = _block7(vsx) if v1 else []
+    cuts: list[str] = [n for n in (note3, note4) if n]
     event = EventDescription(
         kind=trigger.kind, epoch_start=float(trigger.epoch_start), epoch_end=float(trigger.epoch_end),
         amplitude_mag=float(trigger.amplitude_mag), lower_limit=trigger.lower_limit, single_plate=trigger.single_plate,
@@ -175,8 +230,9 @@ def build_packet(
 
     def make() -> ContextPacket:
         return ContextPacket(
-            candidate_id=candidate["candidate_id"], star=ident, event=event, evidence=_assemble(b1 + b2 + b3 + b9),
-            mode="lightcurve_only", cuts=list(cuts),
+            candidate_id=candidate["candidate_id"], star=ident, event=event, evidence=_assemble(b1 + b2 + b3 + b4 + b7 + b9),
+            mode="lightcurve_only", cuts=list(cuts), packet_version="v1" if v1 else "v0",
+            unavailable=list(UNAVAILABLE_V1) if v1 else [],
         )  # fmt: skip
 
     pk = make()
@@ -205,16 +261,21 @@ def build_packet(
         cuts.append(f"block 2 series zero-points limited to the 4 largest series ({dropped} dropped)")
         pk = make()
     if _tokens(pk) > budget:
-        cuts.append(f"still over the budget of {budget} tokens after every cut; blocks 1 and 9 are never cut")
+        cuts.append(f"still over the budget of {budget} tokens after every cut; blocks 1, 4, 7 and 9 are never cut")
         pk = make()
     return pk.model_copy(update={"token_estimate": _tokens(pk)})
 
 
 def render(packet: ContextPacket, role: str = "maury") -> str:
     """The packet as text for an agent: the blocks it reads first come first. Deterministic, and this is the text that is hashed."""
-    order = BLOCK_ORDER.get(role, (1, 2, 3, 9))
-    names = {1: "IDENTITY AND EVENT (a candidate, not a result)", 2: "CENTURY SUMMARY", 3: "THE EVENT'S POINTS", 9: "KNOWN-ISSUE CHECKLIST"}
+    order = BLOCK_ORDER.get(role, DEFAULT_ORDER)
+    names = {
+        1: "IDENTITY AND EVENT (a candidate, not a result)", 2: "CENTURY SUMMARY", 3: "THE EVENT'S POINTS",
+        4: "NEIGHBOURS (the comparison ensemble)", 7: "CATALOGS", 9: "KNOWN-ISSUE CHECKLIST",
+    }  # fmt: skip
     lines = [f"PACKET {packet.packet_version} for candidate {packet.candidate_id}, mode {packet.mode}"]
+    if packet.unavailable:
+        lines.append("Not available in this packet (do not assume them): " + "; ".join(packet.unavailable))
     for b in order:
         rows = [e for e in packet.evidence if e.block == b]
         if not rows:

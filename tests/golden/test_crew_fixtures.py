@@ -4,6 +4,11 @@ The packets and the model's replies are committed in `tests/golden/llm/`. This t
 requests, finds every answer in the cache, and checks the arguments are the recorded ones, with
 no key and no network. One fallback reply was empty in the live run (it hit `max_tokens`), and an
 error is never cached, so that one packet fails on replay too.
+
+Only the fallback path replays. NOOA puts the schema of every type an agent's public methods name into
+its prompt, and Sprint 8's `NooaMaury` names `ContextPacket`, which gained a field in Sprint 9. So the
+NOOA requests of Sprint 8 can no longer be rebuilt (record 0012). Its recorded arguments are still
+checked against their packets below. The Sprint 9 NOOA classes take strings only, to avoid this.
 """
 import json
 from pathlib import Path
@@ -34,7 +39,7 @@ def replay(tmp_path):
     def gateway_for(path):
         return L.Gateway(cfg, cache_dir=FX, log_path=tmp_path / f"{path}.jsonl", transport=Boom(), env={}, run_id=path)
 
-    return packets, S.run_paths(packets, gateway_for)
+    return packets, S.run_paths(packets, gateway_for, paths=("fallback",))
 
 
 def test_the_recorded_run_replays_to_the_same_arguments_at_zero_cost(tmp_path):
@@ -50,13 +55,13 @@ def test_the_recorded_run_replays_to_the_same_arguments_at_zero_cost(tmp_path):
         assert p["cost_usd"] == 0.0 and p["cache_hits"] > 0
 
 
-def test_the_live_result_is_what_the_record_says_ten_of_ten_on_nooa_and_nine_on_the_fallback(tmp_path):
+def test_the_live_result_is_what_the_record_says_and_the_fallback_replays_to_it(tmp_path):
     _, report = replay(tmp_path)
     live = RUN["result"]
     ok = {p: sum(v["valid"] for v in EXPECTED[p].values()) for p in EXPECTED}
     assert (live["nooa"]["valid"], live["nooa"]["of"]) == (10, 10) and (live["fallback"]["valid"], live["fallback"]["of"]) == (9, 10)
     assert ok["nooa"] == 11 and ok["fallback"] == 10  # with the reference, which passed on both
-    assert {p: sum(r["valid"] for r in report["paths"][p]["rows"]) for p in report["paths"]} == ok
+    assert sum(r["valid"] for r in report["paths"]["fallback"]["rows"]) == ok["fallback"]
 
 
 def test_every_recorded_claim_cites_ids_that_exist_in_its_packet():

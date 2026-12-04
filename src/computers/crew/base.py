@@ -80,6 +80,14 @@ class FallbackAgent:
     async def ask(self, system: str, user: str, model: type[M]) -> M:
         return await asyncio.to_thread(self._ask_sync, system, user, model)
 
+    async def call(self, spec: Any, **inputs: str) -> Any:
+        """Run one method spec (`agents.MethodSpec`): the same system and task text NOOA gets, the inputs as named strings."""
+        missing = [a for a in spec.args if a not in inputs]
+        if missing or set(inputs) - set(spec.args):
+            raise TypeError(f"{spec.name} takes {spec.args}, got {tuple(sorted(inputs))}")
+        user = f"{spec.task}\n\n## Input parameters:\n" + "\n".join(f"{a} = {inputs[a]!r}" for a in spec.args)
+        return await self.ask(spec.system, user, spec.returns)
+
 
 def nooa_client(base_url: str, model: str = "openai/shim") -> Any:
     """A NOOA chat client that talks to the local shim. The model name is ignored by the shim, which uses its gateway's model."""

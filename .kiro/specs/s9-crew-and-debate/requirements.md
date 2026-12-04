@@ -73,7 +73,7 @@ Out:
 
 **R4. The validator**
 1. THE validator SHALL keep the Sprint 8 rule (a claim must cite at least one id and every id must be in the packet).
-2. THE validator SHALL remove any claim whose text contains "vanished", "discovery", "discovered" or "confirmed" (case-insensitive) and SHALL record the reason `forbidden_word`.
+2. THE validator SHALL check every claim for "vanished", "discovery", "discovered" or "confirmed" (case-insensitive) and record the reason `forbidden_word`. **Changed during the build:** in arguments this check reports and does not remove, because all 5 hits in the 105 claims of the Sprint 8 run were careful negations ("cannot be confirmed", "a candidate, not a discovery"). Public text is protected instead: the headline is built from fields, and a summary that uses one of the words SHALL be withheld.
 3. THE validator SHALL have two checks that run in report-only mode by default: **numeric grounding** (every number of two or more digits or with a decimal point in a claim must appear, to the precision written, in the payload of at least one cited evidence item) and **kind mismatch** (a claim that names an event kind, such as outburst, dip, step, fade or disappearance, must name the packet's own kind). In report-only mode the check SHALL list the claims it would remove and SHALL remove none.
 4. EACH check SHALL be switchable by a setting, SHALL be counted per run, and SHALL have tests on both sides of its rule, including a case that passes.
 5. THE validator SHALL NOT change the text of a kept claim.
