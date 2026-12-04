@@ -27,7 +27,7 @@ from computers.crew.schemas import (
 from computers.crew.validate import Checks, ValidationResult, validate
 from computers.thresholds import THRESHOLDS
 
-__all__ = ["Agents", "DebateResult", "fallback_agents", "headline_for", "nooa_agents", "policy", "run_debate", "shared_ids"]
+__all__ = ["ARMS", "Agents", "DebateResult", "drop_block", "fallback_agents", "headline_for", "nooa_agents", "policy", "run_debate", "shared_ids"]
 
 
 # --------------------------------------------------------------------------- the agents
@@ -148,6 +148,19 @@ def _failure(stage: str, exc: Exception) -> str:
     return f"{stage}: {type(exc).__name__}: {str(exc)[:160]}"
 
 
+ARMS = ("full", "skeptic", "judge")
+NO_ARGUMENTS = "(no arguments were made in this arm)"
+NO_ADVOCATE = "(none: there is no Advocate in this arm)"
+
+
+def drop_block(packet: ContextPacket, block: int) -> ContextPacket:
+    """The packet without the evidence of one block, for the block ablation. The other ids are unchanged."""
+    if block == 1:
+        raise ValueError("block 1 holds the event itself and is never removed")
+    kept = [e for e in packet.evidence if e.block != block]
+    return packet.model_copy(update={"evidence": kept, "cuts": [*packet.cuts, f"block {block} removed for the ablation"]})
+
+
 async def run_debate(
     packet: ContextPacket,
     agents: Agents,
@@ -155,14 +168,24 @@ async def run_debate(
     n_triggers: int = 1,
     checks: Checks | None = None,
     model_id: str = "",
+    arm: str = "full",
+    summary: bool = True,
 ) -> DebateResult:
-    """One candidate through the crew. A failure at any stage is recorded and ends this candidate's debate."""
+    """One candidate through the crew. A failure at any stage is recorded and ends this candidate's debate.
+
+    `arm` is "full" (Sprint 9's debate), "skeptic" (Maury and the validator, then Cannon) or "judge" (Cannon alone on
+    the evidence table). `summary=False` skips Hoffleit's summary, which a benchmark does not score.
+    """
+    if arm not in ARMS:
+        raise ValueError(f"arm must be one of {ARMS}")
     leavitt, payne_core, cannon, hoffleit = A.LeavittCore(), A.PayneCore(), A.CannonCore(), A.HoffleitCore()
     desc = leavitt.describe(packet, n_triggers)
     res = DebateResult(packet, desc)
     stage = "leavitt"
     try:
-        if leavitt.unusual(desc):
+        if arm == "judge":
+            return await _judge_only(res, packet, agents, cannon, model_id, summary, hoffleit)
+        if arm == "full" and leavitt.unusual(desc):
             res.shape_note = await agents.run("describe_shape", packet_text=render(packet, "leavitt"), description=json.dumps(desc, sort_keys=True))
         note = res.shape_note.text if res.shape_note else "(no shape note)"
         from computers.crew.maury import MauryCore, format_hits
@@ -170,12 +193,16 @@ async def run_debate(
         stage = "maury"
         hits = format_hits(MauryCore().known_issue_hits(packet))
         a_m = await agents.run("argue_artifact", packet_text=render(packet, "maury"), known_issues=hits)
-        stage = "payne"
-        a_p = await agents.run("argue_real", packet_text=render(packet, "payne"), context=payne_core.context_hits(packet))
-        res.maury, res.payne = validate(packet, a_m, checks=checks), validate(packet, a_p, checks=checks)
+        res.maury = validate(packet, a_m, checks=checks)
         table = cannon.evidence_table(packet)
         rebuttal_text = "(no rebuttals: the two sides cite no evidence in common)"
-        if int(THRESHOLDS["debate_max_rebuttals"].value) >= 1 and shared_ids(res.maury.argument.claims, res.payne.argument.claims):
+        if arm == "full":
+            stage = "payne"
+            a_p = await agents.run("argue_real", packet_text=render(packet, "payne"), context=payne_core.context_hits(packet))
+            res.payne = validate(packet, a_p, checks=checks)
+        else:
+            rebuttal_text = "(no rebuttals in this arm)"
+        if arm == "full" and int(THRESHOLDS["debate_max_rebuttals"].value) >= 1 and shared_ids(res.maury.argument.claims, res.payne.argument.claims):
             stage = "rebuttal"
             m_txt, p_txt = A.claims_text(res.maury.argument.claims), A.claims_text(res.payne.argument.claims)
             r_m = await agents.run("rebut_artifact", evidence_table=table, own_claims=m_txt, other_claims=p_txt)
@@ -186,34 +213,64 @@ async def run_debate(
         stage = "cannon"
         judge_inputs = {
             "evidence_table": table, "event": cannon.event_text(packet),
-            "artifact_claims": A.claims_text(res.maury.argument.claims), "real_claims": A.claims_text(res.payne.argument.claims),
+            "artifact_claims": A.claims_text(res.maury.argument.claims),
+            "real_claims": A.claims_text(res.payne.argument.claims) if res.payne is not None else NO_ADVOCATE,
             "rebuttals": rebuttal_text, "note": note,
         }  # fmt: skip
-        reply: JudgeReply = await agents.run("judge", **judge_inputs)
-        reply, events = policy(packet, reply)
-        err = _class_cause_error(reply)
-        if err:
-            events.append(PolicyEvent(rule="class_cause_repair", detail=f"asked Cannon again: {err}"))
-            repaired: JudgeReply = await agents.run("judge", **{**judge_inputs, "note": f"{note}\nYour previous verdict was not usable: {err}. Answer again."})
-            repaired, more = policy(packet, repaired)
-            events += more
-            err2 = _class_cause_error(repaired)
-            if err2:
-                events.append(PolicyEvent(rule="class_cause_fallback", detail=f"still inconsistent ({err2}); set to inconclusive and unknown"))
-                repaired = repaired.model_copy(update={"verdict": "inconclusive", "cause": "unknown"})
-            reply = repaired
-        res.policy_events = events
-        judge_keys = [r["cache_key"] for r in (agents.gateway.records if agents.gateway is not None else []) if r.get("method") == "judge" and r.get("status") == "ok"]
-        res.verdict = Verdict(**reply.model_dump(), model_id=model_id, prompt_hash=judge_keys[-1] if judge_keys else "")
+        await _judge(res, packet, agents, judge_inputs, model_id)
         stage = "hoffleit"
-        headline = headline_for(packet, res.verdict, reference=False)
-        summary = await agents.run("write_summary", case_text=hoffleit.case_text(
-            headline, res.verdict, res.maury.argument.claims, res.payne.argument.claims, list(packet.unavailable)))
-        res.summary = summary.text
+        if summary:
+            await _summarise(res, packet, agents, hoffleit)
     except Exception as exc:  # noqa: BLE001  any agent failure ends this candidate's debate and is written into its case file
         res.failure = _failure(stage, exc)
     res.calls = list(agents.gateway.records) if agents.gateway is not None else []
     return res
+
+
+async def _judge_only(res: DebateResult, packet: ContextPacket, agents: Agents, cannon: Any, model_id: str, summary: bool, hoffleit: Any) -> DebateResult:
+    stage = "cannon"
+    try:
+        inputs = {
+            "evidence_table": cannon.evidence_table(packet), "event": cannon.event_text(packet), "artifact_claims": NO_ARGUMENTS,
+            "real_claims": NO_ARGUMENTS, "rebuttals": "(no rebuttals in this arm)", "note": "(no shape note)",
+        }  # fmt: skip
+        await _judge(res, packet, agents, inputs, model_id)
+        stage = "hoffleit"
+        if summary:
+            await _summarise(res, packet, agents, hoffleit)
+    except Exception as exc:  # noqa: BLE001  recorded in the result, as in run_debate
+        res.failure = _failure(stage, exc)
+    res.calls = list(agents.gateway.records) if agents.gateway is not None else []
+    return res
+
+
+async def _judge(res: DebateResult, packet: ContextPacket, agents: Agents, judge_inputs: dict[str, str], model_id: str) -> None:
+    """Cannon, then the policy rules and at most one repair call."""
+    note = judge_inputs["note"]
+    reply: JudgeReply = await agents.run("judge", **judge_inputs)
+    reply, events = policy(packet, reply)
+    err = _class_cause_error(reply)
+    if err:
+        events.append(PolicyEvent(rule="class_cause_repair", detail=f"asked Cannon again: {err}"))
+        repaired: JudgeReply = await agents.run("judge", **{**judge_inputs, "note": f"{note}\nYour previous verdict was not usable: {err}. Answer again."})
+        repaired, more = policy(packet, repaired)
+        events += more
+        err2 = _class_cause_error(repaired)
+        if err2:
+            events.append(PolicyEvent(rule="class_cause_fallback", detail=f"still inconsistent ({err2}); set to inconclusive and unknown"))
+            repaired = repaired.model_copy(update={"verdict": "inconclusive", "cause": "unknown"})
+        reply = repaired
+    res.policy_events = events
+    records = agents.gateway.records if agents.gateway is not None else []
+    judge_keys = [r["cache_key"] for r in records if r.get("method") == "judge" and r.get("status") == "ok"]
+    res.verdict = Verdict(**reply.model_dump(), model_id=model_id, prompt_hash=judge_keys[-1] if judge_keys else "")
+
+
+async def _summarise(res: DebateResult, packet: ContextPacket, agents: Agents, hoffleit: Any) -> None:
+    headline = headline_for(packet, res.verdict, reference=False)
+    claims = lambda v: list(v.argument.claims) if v is not None else []
+    out = await agents.run("write_summary", case_text=hoffleit.case_text(headline, res.verdict, claims(res.maury), claims(res.payne), list(packet.unavailable)))
+    res.summary = out.text
 
 
 def headline_for(packet: ContextPacket, verdict: Verdict | None, *, reference: bool) -> str:

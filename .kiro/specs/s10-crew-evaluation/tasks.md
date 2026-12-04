@@ -1,0 +1,30 @@
+# Tasks: S10 crew evaluation
+
+- [x] 1. Arms in the debate
+  - `arm` and `summary` options on `run_debate`, and `drop_block`. Tests with a scripted model: the calls of each arm, what Cannon sees, a removed block's ids absent and the others unchanged.
+  - _R2_
+
+- [x] 2. The case set
+  - `l3bench.build_cases` on the dev split: injected (10 per family), constant false triggers, known variables without the VSX hint. Tests on a synthetic tile: labels, no test tile, no "injected" anywhere in a packet, the same set twice.
+  - _R1_
+
+- [x] 3. Scoring and the report
+  - Recall, specificity, balanced accuracy, cause accuracy, failures, the paired bootstrap, the text report. Tests with known verdicts.
+  - _R3_
+
+- [x] 4. The command
+  - `computers crew bench build|run|report`. Cost estimate printed before the run; the cap. Test from the cache at zero cost.
+  - _R2.5, R5_
+
+- [x] 5. Build the real case set and the estimate (offline)
+  - Run `crew bench build` on the dev data; record the counts and the estimated cost.
+
+- [ ] 6. The live run (needs the key)
+  - Three arms and four block ablations. Commit the responses if under 5 MB.
+
+- [ ] 7. Decision, docs and the default arm
+  - `0013`, `plan.md` (8.3, 10.5, changelog, S10 row), and the default arm of `crew run` if the debate is cut.
+  - _R4_
+
+- [ ] 8. Exit test and report
+  - The full suite, pre-commit, the container. Report and go on to Sprint 11.

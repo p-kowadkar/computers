@@ -271,7 +271,8 @@ def test_an_inconsistent_verdict_is_repaired_once_then_falls_back(tmp_path):
 def test_a_failing_agent_ends_the_debate_with_a_recorded_failure(tmp_path):
     t = Scripted({"Argument/payne": (500, {"error": {"message": "down"}})})
     res = debate(pk1(), t, tmp_path)
-    assert res.failure.startswith("payne: LLMError") and res.verdict is None and res.maury is None
+    assert res.failure.startswith("payne: LLMError") and res.verdict is None and res.payne is None
+    assert res.maury is not None  # Maury's validated argument is kept in the case file even when Payne fails
 
 
 def test_the_cap_mid_debate_is_a_recorded_failure(tmp_path):
@@ -287,3 +288,42 @@ def test_the_nooa_base_runs_the_same_debate_through_the_shim(tmp_path):
     assert res.failure is None and res.verdict.verdict == "inconclusive"
     assert t.order() == ["ShapeNote", "Argument/maury", "Argument/payne", "Rebuttal/maury", "Rebuttal/payne", "JudgeReply", "Summary"]
     assert all(c["payload"]["provider"]["allow_fallbacks"] is False for c in t.calls)
+
+
+
+# --------------------------------------------------------------------------- the arms (S10)
+
+
+def test_the_judge_arm_makes_one_call_and_tells_cannon_no_arguments_were_made(tmp_path):
+    t = Scripted()
+    res = debate(pk1(kind="long_term"), t, tmp_path, arm="judge", summary=False)
+    assert t.order() == ["JudgeReply"] and res.verdict is not None and res.maury is None and res.payne is None
+    blob = json.dumps(t.calls[0]["payload"]["messages"])
+    assert D.NO_ARGUMENTS in blob
+
+
+def test_the_skeptic_arm_runs_maury_and_cannon_and_no_advocate(tmp_path):
+    t = Scripted()
+    res = debate(pk1(kind="long_term"), t, tmp_path, arm="skeptic", summary=False)
+    assert t.order() == ["Argument/maury", "JudgeReply"] and res.payne is None and res.maury_rebuttal is None
+    assert D.NO_ADVOCATE in json.dumps(t.calls[-1]["payload"]["messages"])
+
+
+def test_the_full_arm_without_a_summary_is_sprint_9_minus_hoffleit(tmp_path):
+    t = Scripted()
+    debate(pk1(kind="long_term"), t, tmp_path, arm="full", summary=False)
+    assert t.order() == ["ShapeNote", "Argument/maury", "Argument/payne", "Rebuttal/maury", "Rebuttal/payne", "JudgeReply"]
+
+
+def test_an_unknown_arm_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="arm"):
+        debate(pk1(), Scripted(), tmp_path, arm="jury")
+
+
+def test_drop_block_removes_one_blocks_evidence_and_keeps_the_other_ids():
+    p = pk1()
+    q = D.drop_block(p, 9)
+    assert {e.block for e in q.evidence} == {1, 2, 3, 4, 7} and q.cuts[-1] == "block 9 removed for the ablation"
+    assert [e.id for e in q.evidence] == [e.id for e in p.evidence if e.block != 9]
+    with pytest.raises(ValueError):
+        D.drop_block(p, 1)

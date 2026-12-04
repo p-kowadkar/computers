@@ -307,6 +307,8 @@ def cmd_crew(args: argparse.Namespace) -> int:
 
     if args.action == "run":
         return _crew_run(args)
+    if args.action in ("bench-build", "bench-run"):
+        return _crew_bench(args)
     if args.action == "compare":
         from computers.crew import run as CR
 
@@ -352,6 +354,53 @@ def cmd_crew(args: argparse.Namespace) -> int:
         spike.save_packets([*packets, *([reference] if reference else [])], Path(args.fixtures) / "packets")
         n = spike.write_fixtures(cache_dir, logs, args.fixtures)
         print(f"wrote {n} cached responses and the packets to {args.fixtures}")
+    return 0
+
+
+def _crew_bench(args: argparse.Namespace) -> int:
+    import os
+
+    from computers.crew import l3bench as B
+    from computers.crew import llm as L
+    from computers.data.snapshot import SnapshotStore
+
+    data_dir = Path(args.data_dir)
+    path = data_dir / "gold" / "l3bench" / B.VERSION / "cases.json"
+    if args.action == "bench-build":
+        cases = B.build_cases(data_dir, per_family=args.per_family, seed=args.seed, say=print)
+        B.save_cases(cases, path, seed=args.seed, per_family=args.per_family, snapshot_digest=SnapshotStore(data_dir).digest())
+        print(f"wrote {len(cases)} cases to {path}")
+        return 0
+    if not path.is_file():
+        print(f"crew: {path} is missing; run `computers crew bench-build` first")
+        return 1
+    cases = B.load_cases(path)
+    arms = tuple(a for a in args.arms.split(",") if a)
+    blocks = tuple(int(b) for b in args.blocks.split(",") if b)
+    cfg = L.ModelConfig(args.model, args.provider, args.price_in, args.price_out, max_tokens=args.max_tokens,
+                        reasoning={"enabled": False} if args.reasoning == "off" else None)  # fmt: skip
+    cache_dir = Path(args.cache_dir) if args.cache_dir else data_dir / "llm_cache"
+    print(f"L3 benchmark on {args.base}: {len(cases)} cases, arms {arms}, blocks {blocks}; model {cfg.model} via {cfg.provider}; "
+          f"estimated ${B.estimate_cost(len(cases), arms, blocks):.2f} before the cache, cap ${L.RunBudget().cap_usd:.2f}")  # fmt: skip
+    if not os.environ.get(L.KEY_VAR):
+        print(f"note: {L.KEY_VAR} is not set, so only cached responses can be used")
+    if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
+        print("not run")
+        return 1
+    log = data_dir / "llm_log" / f"l3bench-{args.base}.jsonl"
+    r = B.run_bench(cases, cfg=cfg, cache_dir=cache_dir, log_path=log, arms=arms, blocks=blocks, base=args.base,
+                    concurrency=args.concurrency, say=print)  # fmt: skip
+    rep = data_dir / "reports"
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / "l3bench.json").write_text(json.dumps(r, indent=1) + "\n")
+    text = B.format_report(r)
+    (rep / "l3bench.txt").write_text(text + "\n")
+    print(text)
+    if args.fixtures:
+        from computers.crew import spike
+
+        n = spike.write_fixtures(cache_dir, [log], args.fixtures)
+        print(f"copied {n} cached responses to {args.fixtures}")
     return 0
 
 
@@ -493,7 +542,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ml.set_defaults(func=cmd_ml)
 
     p_crew = sub.add_parser("crew", help="the crew: spike (Maury only), run (the full debate on N candidates), compare (the two bases)")
-    p_crew.add_argument("action", choices=["spike", "run", "compare"])
+    p_crew.add_argument("action", choices=["spike", "run", "compare", "bench-build", "bench-run"])
+    p_crew.add_argument("--arms", default="judge,skeptic,full", help="for `bench-run`")
+    p_crew.add_argument("--blocks", default="2,3,4,9", help="for `bench-run`: blocks removed one at a time from the judge arm")
+    p_crew.add_argument("--per-family", type=int, default=10, help="for `bench-build`")
+    p_crew.add_argument("--seed", type=int, default=0, help="for `bench-build`")
     p_crew.add_argument("--base", choices=["nooa", "fallback"], default="nooa", help="for `run`")
     p_crew.add_argument("--concurrency", type=int, default=4, help="for `run`: candidates judged at once")
     p_crew.add_argument("--model", default="anthropic/claude-haiku-5.5")
