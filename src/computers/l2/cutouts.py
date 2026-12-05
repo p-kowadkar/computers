@@ -203,6 +203,76 @@ def plan_cutouts(data_dir: str | os.PathLike[str], *, total: int = 150, per_cand
     return plan
 
 
+def field_centres(ra: np.ndarray, dec: np.ndarray, k: int, min_stars: int = 8) -> list[tuple[float, float, int]]:
+    """Up to `k` cutout centres, greedily: each holds the most stars not yet covered by an earlier one."""
+    half = (SIZE / 2 - MARGIN) * SCALE_ARCSEC / 3600.0
+    left = np.ones(len(ra), dtype=bool)
+    out = []
+    for _ in range(k):
+        if not left.any():
+            break
+        r0, d0, n = best_centre(ra[left], dec[left])
+        if n < min_stars:
+            break
+        out.append((r0, d0, n))
+        left &= ~((np.abs((ra - r0) * np.cos(np.radians(d0))) < half) & (np.abs(dec - d0) < half))
+    return out
+
+
+def plan_training_cutouts(
+    data_dir: str | os.PathLike[str],
+    exclude: Sequence[PlanItem],
+    *,
+    total: int = 300,
+    centres: int = 4,
+    say: Callable[[str], None] = lambda _: None,
+) -> list[PlanItem]:
+    """Cutouts for training classifier A on weak labels, on M44 plates that no gold-pool cutout uses (principle 6).
+
+    Fields are chosen greedily over M44's patrol stars; on each, plates with ten or more tile detections inside the
+    field, round-robin over series and decades, so the training set spans the archive like the gold set does.
+    """
+    data_dir = Path(data_dir)
+    imaging = _imaging(data_dir, "m44")
+    used = {p.plate_id for p in exclude}
+    stars = _read(data_dir, "stars", "m44", ["ref_number", "ra_deg", "dec_deg"]).to_pydict()
+    ra, dec, refs = np.array(stars["ra_deg"]), np.array(stars["dec_deg"]), np.array(stars["ref_number"])
+    fields = field_centres(ra, dec, centres)
+    say("  fields: " + "; ".join(f"({r:.3f}, {d:.3f}) {n} stars" for r, d, n in fields))
+    m = _read(data_dir, "measurements", "m44", ["ref_number", "exposure_id", "magcal_magdep", "series", "time"]).to_pydict()
+    half = (SIZE / 2 - MARGIN) * SCALE_ARCSEC / 3600.0
+    plan: list[PlanItem] = []
+    per_field = max(1, total // max(len(fields), 1))
+    for fi, (r0, d0, _n) in enumerate(fields):
+        inside = set(refs[(np.abs((ra - r0) * np.cos(np.radians(d0))) < half) & (np.abs(dec - d0) < half)].tolist())
+        count: Counter[str] = Counter()
+        meta: dict[str, tuple[str, int]] = {}
+        for ref, e, mag, s_, t in zip(m["ref_number"], m["exposure_id"], m["magcal_magdep"], m["series"], m["time"], strict=True):
+            if mag is not None and ref in inside and e in imaging:
+                count[e] += 1
+                meta[e] = (s_, int(np.floor(float(jd_to_year(t)) / 10) * 10))
+        strata: dict[tuple[str, int], list[str]] = defaultdict(list)
+        for e, n in sorted(count.items(), key=lambda kv: (-kv[1], kv[0])):
+            if n >= 10:
+                strata[meta[e]].append(e)
+        order = sorted(strata, key=lambda k: (-len(strata[k]), k))
+        got = 0
+        while got < per_field and any(strata[k] for k in order):
+            for k in order:
+                if got >= per_field:
+                    break
+                while strata[k]:
+                    e = strata[k].pop(0)
+                    plate, sol = split_exposure(e)  # type: ignore[misc]
+                    if plate not in used:
+                        used.add(plate)
+                        plan.append(PlanItem(e, plate, sol, r0, d0, "m44", f"train_field_{fi}"))
+                        got += 1
+                        break
+    say(f"  training cutouts: {len(plan)} on {len(fields)} fields, none on a gold-pool plate")
+    return plan[:total]
+
+
 def save_plan(plan: Sequence[PlanItem], path: str | os.PathLike[str]) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps({"version": PLAN_VERSION, "items": [asdict(p) for p in plan]}, indent=1) + "\n")

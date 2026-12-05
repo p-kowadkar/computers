@@ -72,6 +72,10 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-11-27 -- Sprint 12 classifier A (Mac side)
+
+Spec: `.kiro/specs/s12-classifier-a/`. Record: `0015`. Model card: `classifier-a-v0`. 300 more cutouts on plates disjoint from gold (5,598 training crops), the shape-column baseline, the probe on frozen ConvNeXt-Tiny features, the last-stage fine-tune and temperature scaling on the Mac, and a gate harness that scores gold when it exists. **Interim, on weak labels (not the gate):** fine-tuned recall at 1% FPR 0.256 (0.136 to 0.430) against 0.146 (0.113 to 0.324) for the shape columns; intervals overlap. The gate waits for your gold labels; the AWS job is prepared in `infra/aws/` and waits for your account and go.
+
 ### 2026-11-27 -- Sprints 9 to 11: the crew, its evaluation, and the cutouts
 
 Specs: `.kiro/specs/s9-crew-and-debate/`, `s10-crew-evaluation/`, `s11-review-ui-cutouts/`. Records: `0012`, `0013`, `0014`.
@@ -1175,7 +1179,7 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 | Sprint | Goal | Exit test |
 |---|---|---|
 | **S11** Review UI and cutout sets **[built 2026-11-27; 2,000 crops in the pool; your gold labels next]** | UI, weak-label collection, gold labelling | 1,500 gold crops labelled. Data card written. |
-| **S12** Classifier A | Probe, fine-tune, first AWS training job, integrate | Gate passed or failure documented. AWS resources torn down. |
+| **S12** Classifier A **[Mac side built 2026-11-27; the gate waits for gold, the AWS job for your go]** | Probe, fine-tune, first AWS training job, integrate | Gate passed or failure documented. AWS resources torn down. |
 
 ### Phase 5 -- The verdict model
 

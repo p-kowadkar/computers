@@ -272,6 +272,15 @@ def cmd_ml(args: argparse.Namespace) -> int:
             Path(args.card).write_text(text)
             print(f"wrote {args.card}")
         return 0
+    if args.action == "classifier-a":
+        try:
+            from computers.ml.cutout_clf import train as CA
+        except ModuleNotFoundError as exc:
+            print(f"ml: {exc}. Install the group with `uv sync --group ml`.")
+            return 1
+        r = CA.run(data_dir, encoder=args.encoder, epochs=args.epochs, max_train=args.max_train)
+        print(CA.format_report(r))
+        return 0
     if args.action in ("train", "eval"):
         try:
             from computers.ml.lc_encdec import report, train
@@ -449,6 +458,17 @@ def cmd_cutouts(args: argparse.Namespace) -> int:
 
     data_dir = Path(args.data_dir)
     plan_path = data_dir / "gold" / "review" / f"cutout-plan-v{C.PLAN_VERSION}.json"
+    train_path = data_dir / "gold" / "review" / "cutout-plan-train-v1.json"
+    if args.action == "plan-train":
+        if not plan_path.is_file():
+            print(f"cutouts: {plan_path} is missing; the training plan must avoid the gold plan's plates")
+            return 1
+        plan = C.plan_training_cutouts(data_dir, C.load_plan(plan_path), total=args.total, say=print)
+        C.save_plan(plan, train_path)
+        print(f"wrote {len(plan)} training cutouts to {train_path}")
+        return 0
+    if args.train:
+        plan_path = train_path
     if args.action == "plan":
         plan = C.plan_cutouts(data_dir, total=args.total, say=print)
         C.save_plan(plan, plan_path)
@@ -478,7 +498,7 @@ def cmd_cutouts(args: argparse.Namespace) -> int:
     client.policy = RetryPolicy(max_attempts=1)
     if args.action == "crops":
         table = C.build_crops(data_dir, plan, client, say=print)
-        out = silver.silver_path(data_dir, "cutouts", "dev")
+        out = silver.silver_path(data_dir, "cutouts", "train" if args.train else "dev")
         silver.write_table("cutouts", table, out, snapshot_digest=store.digest())
         print(f"wrote {table.num_rows} crops to {out}")
         return 0
@@ -625,7 +645,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_l2.set_defaults(func=cmd_l2)
 
     p_ml = sub.add_parser("ml", help="E1 lightcurve model: build the sequence dataset")
-    p_ml.add_argument("action", choices=["build", "train", "eval"])
+    p_ml.add_argument("action", choices=["build", "train", "eval", "classifier-a"])
+    p_ml.add_argument("--encoder", default="convnext_tiny", help="for `classifier-a`: convnext_tiny (ImageNet weights) or tiny (tests)")
+    p_ml.add_argument("--epochs", type=int, default=8, help="for `classifier-a`")
+    p_ml.add_argument("--max-train", type=int, default=None, help="for `classifier-a`: cap on training crops")
     p_ml.add_argument("--config", help="for `train`: the run's config file")
     p_ml.add_argument("--resume", action="store_true", help="for `train`: continue from the last checkpoint")
     p_ml.add_argument("--run", help="for `eval`: a run directory")
@@ -656,7 +679,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_crew.set_defaults(func=cmd_crew)
 
     p_cut = sub.add_parser("cutouts", help="DASCH cutouts: plan, pull, crops, pool (the gold labelling pool)")
-    p_cut.add_argument("action", choices=["plan", "pull", "crops", "pool", "card"])
+    p_cut.add_argument("action", choices=["plan", "plan-train", "pull", "crops", "pool", "card"])
+    p_cut.add_argument("--train", action="store_true", help="for `pull` and `crops`: use the training plan (plates disjoint from the gold pool)")
     p_cut.add_argument("--total", type=int, default=150, help="for `plan`: cutouts to plan")
     p_cut.add_argument("--concurrency", type=int, default=1, help="for `pull`: 1 on the public API, up to 3 with a Starglass key")
     p_cut.add_argument("--target", type=int, default=2000, help="for `pool`: crops in the gold pool")

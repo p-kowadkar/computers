@@ -1,0 +1,36 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadTrainingData",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::<your-bucket>",
+        "arn:aws:s3:::<your-bucket>/computers/classifier-a/train/*"
+      ],
+      "Condition": {"StringLike": {"s3:prefix": ["computers/classifier-a/*"]}}
+    },
+    {
+      "Sid": "WriteCheckpointsAndOutput",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": [
+        "arn:aws:s3:::<your-bucket>/computers/classifier-a/checkpoints/*",
+        "arn:aws:s3:::<your-bucket>/computers/classifier-a/output/*"
+      ]
+    },
+    {
+      "Sid": "OwnLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"],
+      "Resource": "arn:aws:logs:*:*:log-group:/aws/sagemaker/TrainingJobs:*"
+    },
+    {
+      "Sid": "PullTheTrainingContainer",
+      "Effect": "Allow",
+      "Action": ["ecr:GetAuthorizationToken", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
+      "Resource": "*"
+    }
+  ]
+}

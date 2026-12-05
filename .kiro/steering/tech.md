@@ -18,13 +18,14 @@ inclusion: always
 ```bash
 uv sync                                  # core + dev
 uv sync --group spike                    # adds daschlab, astropy, matplotlib, astroquery
-uv sync --group ml                       # adds PyTorch (E1 training)
+uv sync --group ml                       # adds PyTorch and torchvision (E1, classifier A)
 uv sync --group crew                     # adds NOOA, pydantic, httpx (the crew)
 uv sync --group mcp                      # adds the MCP SDK (the servers)
 docker run --rm --network none computers-crew   # the fast suite in the container
 uv run computers cutouts plan|pull|crops|pool|card   # DASCH cutouts and the gold pool
 uv run computers review serve            # the review UI on http://127.0.0.1:8765/
 uv run computers review labels           # compile the label log to the labels table
+uv run --group ml computers ml classifier-a   # classifier A: baseline, probe, fine-tune, gate on gold if labels exist
 uv run pytest                            # fast suite (network tests are excluded)
 uv run pytest -m network                 # tests that need the network
 uv run ruff check

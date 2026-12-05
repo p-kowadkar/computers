@@ -25,7 +25,7 @@ src/computers/
   crew/             schemas, packet, llm (gateway and shim), validate, base (the one NOOA import), maury, spike; later the other agents and the debate
   mcp/              MCP servers: dasch_server, catalogs_server over the local tables (imports data only)
   bench/            the Leavitt Set: injection, metrics, ablations
-  ml/               E1 data and evaluation (sequences, dataset, masking, baselines, evaluate); lc_encdec/ (model, train, report); later cutout_clf, verdict_distill, text_embed, direction
+  ml/               E1 data and evaluation (sequences, dataset, masking, baselines, evaluate); lc_encdec/ (model, train, report); cutout_clf/ (data, baseline, model, train, evaluate); later verdict_distill, text_embed, direction
   review/           the local review UI's server, label log and PNG encoder (imports data and l2 only)
   telemetry/        one row per star per layer
   thresholds.py     every numeric threshold
