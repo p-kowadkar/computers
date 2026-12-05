@@ -40,9 +40,10 @@ def good_table(name: str) -> pa.Table:
 # ------------------------------------------------------------------- definition
 
 
-def test_all_tables_exist_at_version_one():
+def test_all_tables_exist_at_their_expected_versions():
     assert set(schemas.SCHEMAS) == EXPECTED_TABLES
-    assert all(s.version == 1 for s in schemas.SCHEMAS.values())
+    # cutouts went to version 2 in Sprint 11 (crops, location and weak labels); every other table is at version 1
+    assert {n: s.version for n, s in schemas.SCHEMAS.items()} == {n: (2 if n == "cutouts" else 1) for n in EXPECTED_TABLES}
 
 
 def test_primary_keys_are_non_nullable_columns():

@@ -72,6 +72,14 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-11-27 -- Sprints 9 to 11: the crew, its evaluation, and the cutouts
+
+Specs: `.kiro/specs/s9-crew-and-debate/`, `s10-crew-evaluation/`, `s11-review-ui-cutouts/`. Records: `0012`, `0013`, `0014`.
+
+- **Sprint 9 (built offline):** packet v1, all six agents on NOOA and on the in-house base from one set of prompts, the debate with a shared-evidence rebuttal, policy rules, case files and a review queue. The 50-candidate live run needs `OPENROUTER_API_KEY` (about $0.70).
+- **Sprint 10 (built offline):** L3 benchmark v0 (50 planted signals, 37 constant-star false triggers, 13 known variables with their hints removed), three debate arms and four block ablations. The live run needs the key (about $1.25).
+- **Sprint 11 (built and run):** 150 DASCH cutouts pulled, 2,813 crops, weak labels from DASCH's flags, a gold pool of 2,000 crops and a local review UI. **The 1,500 gold labels are yours.** `BAD_PLATE_QUALITY` was dropped from the weak defect rule (it marks plates, not images). 271 of 455 non-detections show an image near the star.
+
 ### 2026-11-27 -- Sprint 8 the crew spike, the gateway and the MCP servers
 
 Spec: `.kiro/specs/s8-crew-spike-and-mcp/`. Record: `docs/decisions/0010-crew-gateway.md`. Built: the schemas and packet v0 (blocks 1, 2, 3 and 9), our LLM gateway (cache, price, cap, provider pinning) with a localhost shim, Maury on NOOA and on the in-house base, the claim validator, two MCP servers over local data, and a container. **Live run (2026-11-27): NOOA 10 of 10 schema-valid, the in-house fallback 9 of 10, about $0.023 in all.** The one miss was `max_tokens` (1500), now 4000.
@@ -1159,14 +1167,14 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 | Sprint | Goal | Exit test |
 |---|---|---|
 | **S8** NOOA spike and MCP **[built and run live 2026-11-27; see the changelog]** | One agent (Maury) end to end. Gateway confirmed. Trace viewer up. Both MCP servers with cache. Container. | 10 of 10 packets return a schema-valid argument, on NOOA and on the fallback base class |
-| **S9** Packets and full crew | Packet builder, all six agents, debate loop, claim validator | 50 candidates judged end to end with case files |
-| **S10** Crew evaluation | L3 benchmark v0, debate ablation, packet-block ablation | Decision on whether the debate stays, with numbers |
+| **S9** Packets and full crew **[built offline 2026-11-27; the live run needs the key]** | Packet builder, all six agents, debate loop, claim validator | 50 candidates judged end to end with case files |
+| **S10** Crew evaluation **[built offline 2026-11-27; the live run needs the key]** | L3 benchmark v0, debate ablation, packet-block ablation | Decision on whether the debate stays, with numbers |
 
 ### Phase 4 -- Labels and classifier A
 
 | Sprint | Goal | Exit test |
 |---|---|---|
-| **S11** Review UI and cutout sets | UI, weak-label collection, gold labelling | 1,500 gold crops labelled. Data card written. |
+| **S11** Review UI and cutout sets **[built 2026-11-27; 2,000 crops in the pool; your gold labels next]** | UI, weak-label collection, gold labelling | 1,500 gold crops labelled. Data card written. |
 | **S12** Classifier A | Probe, fine-tune, first AWS training job, integrate | Gate passed or failure documented. AWS resources torn down. |
 
 ### Phase 5 -- The verdict model

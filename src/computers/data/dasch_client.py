@@ -219,6 +219,27 @@ class ClientStats:
     seconds: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
 
 
+def decode_cutout(content: bytes, endpoint: str = "/dasch/dr7/cutout") -> bytes:
+    """A cutout response (a JSON string of base64 gzip FITS) as FITS bytes, or a FormatError."""
+    import base64
+    import binascii
+    import gzip
+
+    try:
+        data = json.loads(content)
+    except ValueError:
+        raise FormatError(f"{endpoint}: response is not JSON") from None
+    if not isinstance(data, str):
+        raise FormatError(f"{endpoint}: response is not a JSON string (got {type(data).__name__})")
+    try:
+        fits_bytes = gzip.decompress(base64.b64decode(data, validate=True))
+    except (binascii.Error, OSError, EOFError):
+        raise FormatError(f"{endpoint}: response is not base64 gzip data") from None
+    if not fits_bytes.startswith(b"SIMPLE  ="):
+        raise FormatError(f"{endpoint}: decoded data is not a FITS file")
+    return fits_bytes
+
+
 # ------------------------------------------------------------------------- client
 
 
@@ -283,6 +304,19 @@ class DaschClient:
         }
         return self._call("/dasch/dr7/lightcurve", body, P.LIGHTCURVE_COLUMNS)
 
+    def cutout(self, plate_id: str, solution_number: int, ra: float, dec: float) -> bytes:
+        """The FITS bytes of an 835 by 835 cutout of one plate around a position (spec S11 R1).
+
+        The stored response is the API's body as received (a JSON string of base64 gzip FITS).
+        """
+        body = {
+            "plate_id": str(plate_id),
+            "solution_number": int(solution_number),
+            "center_ra_deg": round(float(ra), 6),
+            "center_dec_deg": round(float(dec), 6),
+        }
+        return self._call("/dasch/dr7/cutout", body, (), check=decode_cutout)
+
     # -- machinery ------------------------------------------------------------
 
     def _safe(self, text: str) -> str:
@@ -316,12 +350,19 @@ class DaschClient:
             for name, n in inc.items():
                 setattr(self.stats, name, getattr(self.stats, name) + n)
 
-    def _call(self, endpoint: str, body: dict[str, Any], required: Sequence[str]) -> list[str]:
+    def _call(
+        self, endpoint: str, body: dict[str, Any], required: Sequence[str], *, check: Callable[[bytes, str], Any] | None = None
+    ) -> Any:
+        """POST, store and return the checked response. `check(content, endpoint)` replaces the CSV-in-JSON check."""
+
+        def verify(content: bytes, ep: str) -> Any:
+            return check(content, ep) if check is not None else self._check_format(content, required, ep)
+
         request = Request(SOURCE, endpoint, body, method="POST", api_base=self.api_mode)
 
         stored = self.store.lookup(request)
         if stored is not None:
-            data = self._check_format(self.store.read(stored), required, endpoint)
+            data = verify(self.store.read(stored), endpoint)
             self._count(from_store=1)
             return data
 
@@ -343,7 +384,7 @@ class DaschClient:
             else:
                 status_key = response.status
                 if 200 <= response.status < 300:
-                    data = self._check_format(response.content, required, endpoint)
+                    data = verify(response.content, endpoint)
                     self.store.put(request, response.content, status=response.status)
                     with self._lock:
                         self.stats.made += 1

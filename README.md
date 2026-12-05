@@ -69,6 +69,18 @@ To use them in Kiro, add this to `.kiro/settings/mcp.json` (not done for you):
 }
 ```
 
+## The review UI
+
+Local only, on 127.0.0.1. It shows one plate crop at a time, without DASCH's weak label, and takes a label by key: `r` real star, `n` nothing there, `d` dust, `s` scratch, `a` annotation, `b` blend, `e` edge, `f` emulsion flaw, `o` other, `space` skip, `z` undo. A second tab grades the crew's case-file verdicts.
+
+```bash
+uv run computers review serve           # then open http://127.0.0.1:8765/
+uv run computers review labels          # compile data/gold/labels.jsonl into the labels table
+uv run computers cutouts card           # rebuild docs/data-cards/crops-v1.md with the weak-against-gold numbers
+```
+
+Every label is appended to `data/gold/labels.jsonl` as you go, and undo appends a retraction, so stopping at any point loses nothing.
+
 ## Secrets
 
 API keys come from environment variables only. Never commit them.

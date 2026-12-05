@@ -23,23 +23,37 @@ Primary key: `candidate_id`. Fingerprint: `269756f587bb900a`.
 | `snapshot_digest` | `string` | no |
 | `code_version` | `string` | no |
 
-## `cutouts` (version 1)
+## `cutouts` (version 2)
 
-One star on one plate. Offsets are in pixels from the cutout centre.
+One star on one plate: a 64 by 64 crop and a 128 by 128 context crop cut from a DASCH cutout, stored in the `.npz` at `path`, row `index`. `pred_x`, `pred_y` are where the cutout's TAN WCS puts the measured position; the offsets are from there to the located image, in pixels of 1.44 arcsec, with the peak's significance in robust sky sigmas. `found` is false when nothing above 5 sigma lies within 12 pixels. `weak_label` comes from DASCH's flags and the L1 tags, never from a person (the `labels` table holds those). `source_key` is the snapshot request key of the raw cutout.
 
-Primary key: `cutout_id`. Fingerprint: `8c3fe922112f6f2b`.
+Primary key: `cutout_id`. Fingerprint: `5a11ac69d107dc57`.
 
 | Column | Type | Nullable |
 |---|---|---|
 | `cutout_id` | `string` | no |
 | `ref_number` | `uint64` | no |
+| `tile` | `string` | no |
 | `exposure_id` | `string` | no |
+| `series` | `string` | no |
+| `year` | `double` | no |
 | `path` | `string` | no |
+| `index` | `uint32` | no |
 | `ra_deg` | `double` | no |
 | `dec_deg` | `double` | no |
+| `pred_x` | `float` | no |
+| `pred_y` | `float` | no |
 | `offset_dx` | `float` | yes |
 | `offset_dy` | `float` | yes |
 | `offset_sigma` | `float` | yes |
+| `found` | `bool` | no |
+| `detected` | `bool` | no |
+| `aflags` | `uint32` | yes |
+| `bflags` | `uint32` | yes |
+| `l1_tags` | `list<item: string>` | no |
+| `weak_label` | `string` | yes |
+| `weak_reason` | `string` | yes |
+| `source_key` | `string` | no |
 | `classifier_a_score` | `float` | yes |
 | `classifier_version` | `string` | yes |
 

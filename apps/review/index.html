@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Computers: review</title>
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 0; background: #111; color: #ddd; }
+  header { padding: 10px 16px; background: #1b1b1b; display: flex; gap: 20px; align-items: baseline; }
+  header a { color: #9cf; cursor: pointer; }
+  main { padding: 16px; }
+  .imgs { display: flex; gap: 16px; align-items: flex-start; }
+  .imgs img { image-rendering: pixelated; border: 1px solid #333; }
+  .meta { margin: 10px 0; color: #aaa; }
+  .keys { margin-top: 14px; display: grid; grid-template-columns: repeat(5, max-content); gap: 6px 18px; }
+  kbd { background: #333; border-radius: 3px; padding: 1px 6px; color: #fff; }
+  #flash { height: 22px; color: #7d7; }
+  .verdict { border-top: 1px solid #333; padding: 10px 0; }
+  .verdict pre { white-space: pre-wrap; background: #181818; padding: 8px; max-height: 320px; overflow: auto; }
+  button { margin-right: 6px; }
+  .note { color: #888; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <strong>The Computers</strong>
+  <a id="tab-crops">Crops</a>
+  <a id="tab-verdicts">Verdicts</a>
+  <span id="progress"></span>
+</header>
+<main>
+  <section id="crops">
+    <div class="imgs">
+      <div><div class="note">crop, 64 px (92 arcsec)</div><img id="crop" width="320" height="320" alt="crop"></div>
+      <div><div class="note">context, 128 px (184 arcsec)</div><img id="ctx" width="384" height="384" alt="context"></div>
+    </div>
+    <div class="meta" id="meta"></div>
+    <div id="flash"></div>
+    <div class="keys">
+      <span><kbd>r</kbd> real star</span>
+      <span><kbd>n</kbd> nothing there</span>
+      <span><kbd>d</kbd> dust</span>
+      <span><kbd>s</kbd> scratch</span>
+      <span><kbd>a</kbd> annotation</span>
+      <span><kbd>b</kbd> blend</span>
+      <span><kbd>e</kbd> edge</span>
+      <span><kbd>f</kbd> emulsion flaw</span>
+      <span><kbd>o</kbd> other</span>
+      <span><kbd>space</kbd> skip</span>
+      <span><kbd>z</kbd> undo</span>
+    </div>
+    <p class="note">The star should be at the centre of the crop. Label what is at the centre: a real stellar image, nothing at all, or the kind of defect. The weak label from DASCH's flags is never shown, so it cannot sway you.</p>
+  </section>
+  <section id="verdicts" hidden>
+    <p class="note">Case files with a verdict. Agree or disagree with Cannon; a disagreement needs a reason.</p>
+    <div id="verdict-list"></div>
+  </section>
+</main>
+<script>
+const KEYS = { r: ["real", null], n: ["empty", null], d: ["defect", "dust"], s: ["defect", "scratch"], a: ["defect", "annotation"], b: ["defect", "blend"],
+               e: ["defect", "edge"], f: ["defect", "emulsion_flaw"], o: ["defect", "other"] };
+let current = null, skip = 0, busy = false;
+
+function $(id) { return document.getElementById(id); }
+function flash(t) { $("flash").textContent = t; }
+function showProgress(p) {
+  const counts = Object.entries(p.counts || {}).map(([k, v]) => `${k} ${v}`).join(", ");
+  $("progress").textContent = `${p.labelled} of ${p.pool} labelled${counts ? " (" + counts + ")" : ""}`;
+}
+async function next() {
+  const r = await (await fetch(`/api/next?skip=${skip}`)).json();
+  showProgress(r.progress);
+  current = r.item;
+  if (!current) { $("meta").textContent = "Nothing left to label in this pool."; $("crop").removeAttribute("src"); $("ctx").removeAttribute("src"); return; }
+  $("crop").src = `/api/crop/${current.cutout_id}.png`;
+  $("ctx").src = `/api/crop/${current.cutout_id}.png?ctx=1`;
+  const mag = current.apass_b == null ? "?" : current.apass_b.toFixed(2);
+  $("meta").textContent = `plate ${current.plate} (series ${current.series}), ${current.year}; star B ${mag}` +
+    `${current.detected ? "" : "; DASCH has no detection here"}${current.found ? "" : "; no image found near the predicted position"}` +
+    `. ${current.left} left.`;
+}
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+document.addEventListener("keydown", async (ev) => {
+  if ($("crops").hidden || busy || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const k = ev.key.toLowerCase();
+  try {
+    busy = true;
+    if (k in KEYS && current) {
+      const [label, defect_type] = KEYS[k];
+      await post("/api/label", { target_id: current.cutout_id, label, defect_type });
+      flash(`${current.cutout_id}: ${defect_type || label}`); skip = 0; await next();
+    } else if (k === " ") { ev.preventDefault(); skip += 1; flash("skipped"); await next(); }
+    else if (k === "z") { const j = await post("/api/undo"); flash(j.ok ? `undid ${j.retracted}` : "nothing to undo"); skip = 0; await next(); }
+  } catch (e) { flash(`error: ${e.message}`); } finally { busy = false; }
+});
+async function loadVerdicts() {
+  const r = await (await fetch("/api/verdicts")).json();
+  const list = $("verdict-list"); list.innerHTML = "";
+  if (!r.verdicts.length) { list.textContent = "No case files with a verdict yet. They come from `computers crew run`."; return; }
+  for (const v of r.verdicts) {
+    const div = document.createElement("div"); div.className = "verdict";
+    div.innerHTML = `<div><b></b></div><div class="meta"></div><button data-g="agree">agree</button><button data-g="disagree">disagree</button>
+                     <button data-show>case file</button><span class="g"></span><pre hidden></pre>`;
+    div.querySelector("b").textContent = v.headline;
+    div.querySelector(".meta").textContent = `${v.verdict}, ${v.cause}: ${v.rationale}`;
+    div.querySelector(".g").textContent = v.grade ? ` graded: ${v.grade}` : "";
+    div.querySelectorAll("button[data-g]").forEach(b => b.onclick = async () => {
+      const grade = b.dataset.g; let reason = null;
+      if (grade === "disagree") { reason = prompt("Why do you disagree?"); if (!reason) return; }
+      try { await post("/api/grade", { case_id: v.case_id, grade, reason }); div.querySelector(".g").textContent = ` graded: ${grade}`; }
+      catch (e) { alert(e.message); }
+    });
+    div.querySelector("button[data-show]").onclick = async () => {
+      const pre = div.querySelector("pre");
+      if (pre.hidden) pre.textContent = await (await fetch(`/api/case?path=${encodeURIComponent(v.markdown)}`)).text();
+      pre.hidden = !pre.hidden;
+    };
+    list.appendChild(div);
+  }
+}
+$("tab-crops").onclick = () => { $("crops").hidden = false; $("verdicts").hidden = true; };
+$("tab-verdicts").onclick = () => { $("crops").hidden = true; $("verdicts").hidden = false; loadVerdicts(); };
+next();
+</script>
+</body>
+</html>

@@ -158,24 +158,43 @@ _TABLES = [
     ),
     TableSpec(
         "cutouts",
-        1,
+        2,
         ("cutout_id",),
         pa.schema(
             [
                 _f("cutout_id", _STR),
                 _f("ref_number", _U64),
+                _f("tile", _STR),
                 _f("exposure_id", _STR),
+                _f("series", _STR),
+                _f("year", _F64),
                 _f("path", _STR),
+                _f("index", _U32),
                 _f("ra_deg", _F64),
                 _f("dec_deg", _F64),
+                _f("pred_x", _F32),
+                _f("pred_y", _F32),
                 _f("offset_dx", _F32, True),
                 _f("offset_dy", _F32, True),
                 _f("offset_sigma", _F32, True),
+                _f("found", _BOOL),
+                _f("detected", _BOOL),
+                _f("aflags", _U32, True),
+                _f("bflags", _U32, True),
+                _f("l1_tags", _STRLIST),
+                _f("weak_label", _STR, True),
+                _f("weak_reason", _STR, True),
+                _f("source_key", _STR),
                 _f("classifier_a_score", _F32, True),
                 _f("classifier_version", _STR, True),
             ]
         ),
-        "One star on one plate. Offsets are in pixels from the cutout centre.",
+        "One star on one plate: a 64 by 64 crop and a 128 by 128 context crop cut from a DASCH cutout, stored in the "
+        "`.npz` at `path`, row `index`. `pred_x`, `pred_y` are where the cutout's TAN WCS puts the measured position; "
+        "the offsets are from there to the located image, in pixels of 1.44 arcsec, with the peak's significance in "
+        "robust sky sigmas. `found` is false when nothing above 5 sigma lies within 12 pixels. `weak_label` comes from "
+        "DASCH's flags and the L1 tags, never from a person (the `labels` table holds those). `source_key` is the snapshot "
+        "request key of the raw cutout.",
     ),
     TableSpec(
         "candidates",

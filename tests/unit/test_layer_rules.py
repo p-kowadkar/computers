@@ -14,13 +14,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "computers"
 
-BELOW_L3 = ("data", "l1", "l2", "bench", "telemetry", "ml", "mcp")
+BELOW_L3 = ("data", "l1", "l2", "bench", "telemetry", "ml", "mcp", "review")
 LLM_PACKAGES = {"nooa", "litellm", "openai", "anthropic"}
 L1_FORBIDDEN_INTERNAL = {"computers.l2", "computers.crew"}
 MCP_FORBIDDEN_INTERNAL = {
     "computers.l1", "computers.l2", "computers.bench", "computers.crew", "computers.cli", "computers.ml",
 }  # mcp servers read the local data tables only
 CREW_FRAMEWORK_MODULE = "crew/base.py"  # the one module that may import an agent framework or an LLM client
+REVIEW_FORBIDDEN_INTERNAL = {"computers.l1", "computers.bench", "computers.crew", "computers.cli", "computers.mcp", "computers.ml"}
 ML_FORBIDDEN_INTERNAL = {"computers.l2", "computers.crew", "computers.cli", "computers.mcp", "computers.bench"}
 L2_FORBIDDEN_INTERNAL = {"computers.crew", "computers.cli", "computers.mcp", "computers.bench"}
 # structure.md: data is the base, and bench scores the layers below the crew.
@@ -83,6 +84,8 @@ def violations(src_root: Path) -> list[str]:
                     out.append(f"{rel}: imports {mod}; L2 may import data and l1 only")
                 if layer == "mcp" and _hits(mod, MCP_FORBIDDEN_INTERNAL):
                     out.append(f"{rel}: imports {mod}; mcp may import data only")
+                if layer == "review" and _hits(mod, REVIEW_FORBIDDEN_INTERNAL):
+                    out.append(f"{rel}: imports {mod}; review may import data and l2 only")
                 if layer == "ml" and _hits(mod, ML_FORBIDDEN_INTERNAL):
                     out.append(f"{rel}: imports {mod}; ml may import data and l1 only")
                 if layer == "bench" and _hits(mod, BENCH_FORBIDDEN_INTERNAL):
@@ -285,3 +288,10 @@ def test_only_crew_base_may_import_a_framework_inside_crew(tmp_path, statement):
     bad = make_tree(tmp_path / "x", {"crew/base.py": "x = 1\n", "crew/maury.py": statement + "\n"})
     found = violations(bad)
     assert found and "only crew/base.py may import" in found[0]
+
+
+@pytest.mark.parametrize("statement", ["from computers.crew import packet", "import computers.l1.tags", "from computers import cli"])
+def test_review_may_import_data_and_l2_only(tmp_path, statement):
+    src = make_tree(tmp_path, {"review/mod.py": statement + "\n"})
+    found = violations(src)
+    assert found and "review may import data and l2 only" in found[0]

@@ -19,13 +19,14 @@ docs/
   schemas.md        generated from schemas.py. Do not edit by hand
   schemas.lock.json generated. Change with `computers schema lock`
 src/computers/
-  data/             schemas.py  snapshot.py  (later: dasch.py  catalogs.py)
+  data/             schemas.py  snapshot.py  dasch_client.py  fits.py (FITS and TAN WCS)  ...
   l1/               tags, curve, scatter, clean, context, detrend, seams, triggers, kill, analyse, candidates (later: features)
-  l2/               features, anomaly, ranker, budget, run (later: embeddings, cutout classifier)
+  l2/               features, anomaly, ranker, budget, run, cutouts (plan, crops, weak labels, gold pool)
   crew/             schemas, packet, llm (gateway and shim), validate, base (the one NOOA import), maury, spike; later the other agents and the debate
   mcp/              MCP servers: dasch_server, catalogs_server over the local tables (imports data only)
   bench/            the Leavitt Set: injection, metrics, ablations
   ml/               E1 data and evaluation (sequences, dataset, masking, baselines, evaluate); lc_encdec/ (model, train, report); later cutout_clf, verdict_distill, text_embed, direction
+  review/           the local review UI's server, label log and PNG encoder (imports data and l2 only)
   telemetry/        one row per star per layer
   thresholds.py     every numeric threshold
   cli.py            the `computers` command

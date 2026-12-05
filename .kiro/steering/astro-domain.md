@@ -95,3 +95,11 @@ T CrB (1946 eruption must be flagged real), KIC 8462852 (must **not** be called 
 - **Detrended stars are mostly the star median plus about 0.15 to 0.19 mag of noise.** A reconstruction task has little to learn. A model that matches the median has learned nothing, and interpolation is worse than the median.
 - **`Curve` does not carry the measurement error.** `computers.ml.dataset` joins `magcal_local_rms` from the silver table.
 
+## Sprint 11 findings that change the code
+
+- **A DASCH cutout is 835 by 835 float32 pixels at 1.44 arcsec per pixel with a plain TAN WCS.** `data/fits.py` reads it. Stars are positive.
+- **The nominal WCS is good to about 3 pixels (median) in the M44 core**, 12 at the 95th percentile. Search for the image; never assume it is at the predicted pixel.
+- **`BAD_PLATE_QUALITY` marks a plate, not an image.** Do not use it as a weak defect label.
+- **Patrol-plate images are tens of pixels wide** in a cutout, because it is resampled far finer than the plate resolves.
+- **Most non-detection crops show an image near the star** (271 of 455), more evidence that DASCH non-detections are often missing measurements.
+

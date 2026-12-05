@@ -440,6 +440,99 @@ def _crew_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cutouts(args: argparse.Namespace) -> int:
+    from computers import __version__
+    from computers.data import schemas, silver
+    from computers.data.dasch_client import DaschClient
+    from computers.data.snapshot import SnapshotStore
+    from computers.l2 import cutouts as C
+
+    data_dir = Path(args.data_dir)
+    plan_path = data_dir / "gold" / "review" / f"cutout-plan-v{C.PLAN_VERSION}.json"
+    if args.action == "plan":
+        plan = C.plan_cutouts(data_dir, total=args.total, say=print)
+        C.save_plan(plan, plan_path)
+        print(f"wrote {len(plan)} planned cutouts to {plan_path}")
+        return 0
+    if not plan_path.is_file():
+        print(f"cutouts: {plan_path} is missing; run `computers cutouts plan` first")
+        return 1
+    plan = C.load_plan(plan_path)
+    store = SnapshotStore(data_dir, client_version=f"computers/{__version__}")
+    if args.action == "pull":
+        client = DaschClient(store, concurrency=args.concurrency)
+        print(f"pulling {len(plan)} cutouts on the {client.api_mode} API at concurrency {args.concurrency} (stored ones are not fetched again)")
+        r = C.pull_cutouts(plan, client, say=print)
+        print(f"ok {r['ok']} of {r['planned']}, failed {len(r['failed'])}")
+        for f in r["failed"][:10]:
+            print(f"  {f['exposure_id']}: {f['error']}")
+        return 0 if not r["failed"] else 1
+
+    class NoNetwork:
+        def request(self, *a, **k):
+            raise OSError("offline: crops are built from stored cutouts only")
+
+    client = DaschClient(store, transport=NoNetwork(), concurrency=1)
+    from computers.data.dasch_client import RetryPolicy
+
+    client.policy = RetryPolicy(max_attempts=1)
+    if args.action == "crops":
+        table = C.build_crops(data_dir, plan, client, say=print)
+        out = silver.silver_path(data_dir, "cutouts", "dev")
+        silver.write_table("cutouts", table, out, snapshot_digest=store.digest())
+        print(f"wrote {table.num_rows} crops to {out}")
+        return 0
+    if not silver.silver_path(data_dir, "cutouts", "dev").is_file():
+        print("cutouts: no crops yet; run `computers cutouts crops` first")
+        return 1
+    if args.action == "pool":
+        table = silver.read_table(silver.silver_path(data_dir, "cutouts", "dev"))
+        schemas.validate("cutouts", table)
+        pool = C.build_pool(table, plan, target=args.target, seed=args.seed)
+        path = data_dir / "gold" / "review" / f"pool-v{C.PLAN_VERSION}.json"
+        path.write_text(json.dumps({"version": C.PLAN_VERSION, "seed": args.seed, "items": pool}, indent=1) + "\n")
+        print(f"wrote a pool of {len(pool)} crops to {path}")
+        return 0
+    if args.action == "card":
+        table = silver.read_table(silver.silver_path(data_dir, "cutouts", "dev"))
+        pool_path = data_dir / "gold" / "review" / f"pool-v{C.PLAN_VERSION}.json"
+        pool = json.loads(pool_path.read_text())["items"] if pool_path.is_file() else []
+        lab = silver.silver_path(data_dir, "labels", "gold")
+        labels = silver.read_table(lab) if lab.is_file() else None
+        Path("docs/data-cards/crops-v1.md").write_text(C.card_text(table, pool, plan, labels, digest=store.digest()))
+        print("wrote docs/data-cards/crops-v1.md")
+        return 0
+    return 2
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    from computers.data import silver
+    from computers.review.labels import compile_labels
+
+    data_dir = Path(args.data_dir)
+    if args.action == "serve":
+        from computers.review.server import ReviewApp, make_server
+
+        app = ReviewApp(data_dir, args.labeller)
+        if not app.pool:
+            print("review: no gold pool yet; run `computers cutouts pool` first (crops can still be graded under Verdicts)")
+        srv = make_server(app, args.port)
+        print(f"review UI on http://127.0.0.1:{args.port}/ for labeller {args.labeller!r}; {app.progress()['labelled']} of "
+              f"{len(app.pool)} pool crops labelled. Ctrl-C to stop; every label is already saved.")  # fmt: skip
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            print("stopped")
+        finally:
+            srv.server_close()
+        return 0
+    table, counts = compile_labels(data_dir / "gold" / "labels.jsonl")
+    out = silver.silver_path(data_dir, "labels", "gold")
+    silver.write_table("labels", table, out, snapshot_digest="labels")
+    print(f"wrote {counts['labels']} labels to {out} ({counts['lines']} lines, {counts['retractions']} retractions, {counts['torn']} torn)")
+    return 0
+
+
 def cmd_plates(args: argparse.Namespace) -> int:
     from computers.data import plates
 
@@ -561,6 +654,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_crew.add_argument("--yes", action="store_true", help="do not ask before the paid calls")
     p_crew.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
     p_crew.set_defaults(func=cmd_crew)
+
+    p_cut = sub.add_parser("cutouts", help="DASCH cutouts: plan, pull, crops, pool (the gold labelling pool)")
+    p_cut.add_argument("action", choices=["plan", "pull", "crops", "pool", "card"])
+    p_cut.add_argument("--total", type=int, default=150, help="for `plan`: cutouts to plan")
+    p_cut.add_argument("--concurrency", type=int, default=1, help="for `pull`: 1 on the public API, up to 3 with a Starglass key")
+    p_cut.add_argument("--target", type=int, default=2000, help="for `pool`: crops in the gold pool")
+    p_cut.add_argument("--seed", type=int, default=0)
+    p_cut.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
+    p_cut.set_defaults(func=cmd_cutouts)
+
+    p_rev = sub.add_parser("review", help="the local review UI: serve it, or compile the label log to the labels table")
+    p_rev.add_argument("action", choices=["serve", "labels"])
+    p_rev.add_argument("--port", type=int, default=8765)
+    p_rev.add_argument("--labeller", default=__import__("os").environ.get("USER", "me"), help="your name on every label (default: $USER)")
+    p_rev.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
+    p_rev.set_defaults(func=cmd_review)
 
     p_plates = sub.add_parser("plates", help="plates shared between tiles, from the exposures tables")
     p_plates.add_argument("--data-dir", default="data", help="data directory (default: ./data)")

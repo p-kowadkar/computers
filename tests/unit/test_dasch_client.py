@@ -426,3 +426,39 @@ def test_timings_are_recorded_per_endpoint_for_made_requests_only(store):
     assert len(client.stats.seconds["/dasch/dr7/querycat"]) == 1
     assert len(client.stats.seconds["/dasch/dr7/lightcurve"]) == 1
     assert ft.sleeps == []
+
+
+# ----------------------------------------------------------------------- cutouts (S11)
+
+
+def cutout_body(fits_bytes=b"SIMPLE  =                    T" + b" " * 50):
+    import base64
+    import gzip
+
+    return json.dumps(base64.b64encode(gzip.compress(fits_bytes)).decode()).encode()
+
+
+def test_a_cutout_is_decoded_to_fits_stored_as_received_and_served_from_the_store(store):
+    body = cutout_body()
+    client, t, _ = make(store, [ok(body)])
+    fits_bytes = client.cutout("ee02392", 0, 239.87566512345, 25.9202311)
+    assert fits_bytes.startswith(b"SIMPLE  =") and t.calls[0]["url"].endswith("/dasch/dr7/cutout")
+    assert t.calls[0]["body"] == {"plate_id": "ee02392", "solution_number": 0, "center_ra_deg": 239.875665, "center_dec_deg": 25.920231}
+    again, t2, _ = make(store, [])
+    assert again.cutout("ee02392", 0, 239.875665, 25.920231) == fits_bytes and t2.calls == []  # from the store, no request
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [b'["a,b", "1,2"]', b'"not base64 !!"', json.dumps("aGVsbG8=").encode(), b"<html>", None],
+)
+def test_a_bad_cutout_response_is_a_format_error_and_is_not_stored(store, bad):
+    import base64
+    import gzip
+
+    if bad is None:  # valid base64 gzip, but not FITS
+        bad = json.dumps(base64.b64encode(gzip.compress(b"PNG not fits")).decode()).encode()
+    client, _, _ = make(store, [ok(bad)])
+    with pytest.raises(FormatError):
+        client.cutout("ee02392", 0, 1.0, 2.0)
+    assert store.rows("dasch-dr7") == []
