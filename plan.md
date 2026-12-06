@@ -1185,7 +1185,7 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 
 | Sprint | Goal | Exit test |
 |---|---|---|
-| **S13** Teacher dataset | Packets at scale, teacher pass, filters, 200 hand-checked | Dataset card with measured teacher error rate |
+| **S13** Teacher dataset **[not started: waits on the cost question in `0016`, your gold labels and the Sprint 9 and 10 live runs]** | Packets at scale, teacher pass, filters, 200 hand-checked | Dataset card with measured teacher error rate |
 | **S14** Student bake-off and dry run | Zero-shot comparison, MLX dry run | Student chosen. One clean local training loop. |
 | **S15** The real fine-tune | SageMaker run, evaluation, confidence router, integrate | Blended accuracy and cost table, student plus escalation |
 | **S16** D2 study | Rhetoric-sensitivity measured, direction found, ablation vs boring fixes | Write-up with controls |
