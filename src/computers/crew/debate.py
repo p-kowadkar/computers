@@ -16,6 +16,7 @@ from computers.crew import agents as A
 from computers.crew.packet import render
 from computers.crew.schemas import (
     REAL_CAUSES,
+    WORD_LIMIT,
     Claim,
     ContextPacket,
     JudgeReply,
@@ -23,6 +24,7 @@ from computers.crew.schemas import (
     RemovedClaim,
     ShapeNote,
     Verdict,
+    trim_words,
 )  # fmt: skip
 from computers.crew.validate import Checks, ValidationResult, validate
 from computers.thresholds import THRESHOLDS
@@ -260,6 +262,10 @@ async def _judge(res: DebateResult, packet: ContextPacket, agents: Agents, judge
             events.append(PolicyEvent(rule="class_cause_fallback", detail=f"still inconsistent ({err2}); set to inconclusive and unknown"))
             repaired = repaired.model_copy(update={"verdict": "inconclusive", "cause": "unknown"})
         reply = repaired
+    rationale, cut = trim_words(reply.rationale)
+    if cut:
+        events.append(PolicyEvent(rule="rationale_trimmed", detail=f"Cannon wrote {len(reply.rationale.split())} words; kept the first {WORD_LIMIT} or fewer"))
+        reply = reply.model_copy(update={"rationale": rationale})
     res.policy_events = events
     records = agents.gateway.records if agents.gateway is not None else []
     judge_keys = [r["cache_key"] for r in records if r.get("method") == "judge" and r.get("status") == "ok"]
@@ -270,7 +276,10 @@ async def _summarise(res: DebateResult, packet: ContextPacket, agents: Agents, h
     headline = headline_for(packet, res.verdict, reference=False)
     claims = lambda v: list(v.argument.claims) if v is not None else []
     out = await agents.run("write_summary", case_text=hoffleit.case_text(headline, res.verdict, claims(res.maury), claims(res.payne), list(packet.unavailable)))
-    res.summary = out.text
+    text, cut = trim_words(out.text)
+    if cut:
+        res.policy_events.append(PolicyEvent(rule="summary_trimmed", detail=f"Hoffleit wrote {len(out.text.split())} words; kept the first {WORD_LIMIT} or fewer"))
+    res.summary = text
 
 
 def headline_for(packet: ContextPacket, verdict: Verdict | None, *, reference: bool) -> str:

@@ -327,3 +327,30 @@ def test_drop_block_removes_one_blocks_evidence_and_keeps_the_other_ids():
     assert [e.id for e in q.evidence] == [e.id for e in p.evidence if e.block != 9]
     with pytest.raises(ValueError):
         D.drop_block(p, 1)
+
+
+# ------------------------------------------------------------------- 80-word limit (S9 live run)
+
+
+def test_trim_words_cuts_at_a_sentence_end_or_the_word_limit_and_never_adds_words():
+    from computers.crew.schemas import trim_words
+
+    short = "A short rationale."
+    assert trim_words(short) == (short, False)
+    long_sentences = " ".join(["This sentence has exactly ten words in it, all fine."] * 9)  # 90 words
+    out, cut = trim_words(long_sentences)
+    assert cut and out.endswith("fine.") and len(out.split()) <= 80
+    one_run = " ".join(f"w{i}" for i in range(120))
+    out, cut = trim_words(one_run)
+    assert cut and out.endswith(" ...") and len(out.split()) == 81  # 80 words and the ellipsis
+    assert set(out.split()[:-1]) <= set(one_run.split())
+
+
+def test_a_long_rationale_and_summary_are_trimmed_and_recorded_not_failed(tmp_path):
+    long = " ".join(["The ensemble is steady on these plates, so a seam is unlikely."] * 9)  # 108 words
+    t = Scripted({"JudgeReply": {"verdict": "inconclusive", "cause": "unknown", "confidence": 0.4, "evidence_ids": ["E-001"], "rationale": long},
+                  "Summary": {"text": long}})  # fmt: skip
+    res = debate(pk1(), t, tmp_path)
+    assert res.failure is None and len(res.verdict.rationale.split()) <= 80 and len(res.summary.split()) <= 80
+    assert [e.rule for e in res.policy_events] == ["rationale_trimmed", "summary_trimmed"]
+    assert t.order().count("JudgeReply") == 1  # no retry was spent on the length

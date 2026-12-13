@@ -14,6 +14,7 @@ __all__ = [
     "CAUSES",
     "REAL_CAUSES",
     "VERDICTS",
+    "WORD_LIMIT",
     "Argument",
     "CaseFile",
     "Claim",
@@ -28,7 +29,24 @@ __all__ = [
     "StarIdentity",
     "Summary",
     "Verdict",
+    "trim_words",
 ]
+
+WORD_LIMIT = 80  # Appendix B: a rationale of 80 words at most; the same for Hoffleit's summary
+
+
+def trim_words(text: str, limit: int = WORD_LIMIT) -> tuple[str, bool]:
+    """The text cut to `limit` words: at the last full sentence inside the limit when that keeps at least half of it,
+    otherwise at the word limit with an ellipsis. Returns the text and whether it was cut. Never adds words of its own."""
+    words = text.split()
+    if len(words) <= limit:
+        return text, False
+    head = " ".join(words[:limit])
+    end = max(head.rfind(". "), head.rfind("? "), head.rfind("! "), head.rfind(".") if head.endswith(".") else -1)
+    if end >= len(head) // 2:
+        return head[: end + 1], True
+    return head.rstrip(",;:") + " ...", True
+
 
 PACKET_VERSION = "v0"  # the default of the field, so a packet saved before v1 still loads
 VERDICTS = ("real_event", "artifact", "inconclusive")
@@ -186,23 +204,11 @@ class JudgeReply(_Frozen):
             raise ValueError("confidence must be between 0 and 1")
         return v
 
-    @field_validator("rationale")
-    @classmethod
-    def _short(cls, v: str) -> str:
-        if len(v.split()) > 80:
-            raise ValueError("rationale is limited to 80 words")
-        return v
+    # No word limit here: the model is asked for 80 words, and `trim_words` enforces it after the reply (record 0012).
 
 
 class Summary(_Frozen):
-    text: str
-
-    @field_validator("text")
-    @classmethod
-    def _short(cls, v: str) -> str:
-        if len(v.split()) > 80:
-            raise ValueError("the summary is limited to 80 words")
-        return v
+    text: str  # no word limit here either; `trim_words` enforces 80 after the reply
 
 
 class PolicyEvent(_Frozen):
