@@ -172,6 +172,7 @@ async def run_debate(
     model_id: str = "",
     arm: str = "full",
     summary: bool = True,
+    record_arguments: bool = False,
 ) -> DebateResult:
     """One candidate through the crew. A failure at any stage is recorded and ends this candidate's debate.
 
@@ -186,7 +187,7 @@ async def run_debate(
     stage = "leavitt"
     try:
         if arm == "judge":
-            return await _judge_only(res, packet, agents, cannon, model_id, summary, hoffleit)
+            return await _judge_only(res, packet, agents, cannon, model_id, summary, hoffleit, record_arguments, checks, payne_core)
         if arm == "full" and leavitt.unusual(desc):
             res.shape_note = await agents.run("describe_shape", packet_text=render(packet, "leavitt"), description=json.dumps(desc, sort_keys=True))
         note = res.shape_note.text if res.shape_note else "(no shape note)"
@@ -229,7 +230,12 @@ async def run_debate(
     return res
 
 
-async def _judge_only(res: DebateResult, packet: ContextPacket, agents: Agents, cannon: Any, model_id: str, summary: bool, hoffleit: Any) -> DebateResult:
+async def _judge_only(
+    res: DebateResult, packet: ContextPacket, agents: Agents, cannon: Any, model_id: str, summary: bool, hoffleit: Any,
+    record_arguments: bool = False, checks: Checks | None = None, payne_core: Any = None,
+) -> DebateResult:
+    """Cannon alone on the evidence table. With `record_arguments`, Maury and Payne then argue for the case file only:
+    Cannon never sees them, so the verdict is the judge-alone verdict that scored best in Sprint 10 (record 0013)."""
     stage = "cannon"
     try:
         inputs = {
@@ -237,6 +243,15 @@ async def _judge_only(res: DebateResult, packet: ContextPacket, agents: Agents, 
             "real_claims": NO_ARGUMENTS, "rebuttals": "(no rebuttals in this arm)", "note": "(no shape note)",
         }  # fmt: skip
         await _judge(res, packet, agents, inputs, model_id)
+        if record_arguments:
+            from computers.crew.maury import MauryCore, format_hits
+
+            stage = "maury"
+            a_m = await agents.run("argue_artifact", packet_text=render(packet, "maury"), known_issues=format_hits(MauryCore().known_issue_hits(packet)))
+            res.maury = validate(packet, a_m, checks=checks)
+            stage = "payne"
+            a_p = await agents.run("argue_real", packet_text=render(packet, "payne"), context=payne_core.context_hits(packet))
+            res.payne = validate(packet, a_p, checks=checks)
         stage = "hoffleit"
         if summary:
             await _summarise(res, packet, agents, hoffleit)

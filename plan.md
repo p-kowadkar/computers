@@ -72,6 +72,15 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-12-13 -- Sprints 9 and 10 run live: the debate is cut from the verdict
+
+Records `0012`, `0013`. All live runs by the owner: $2.02 for Sprints 9 and 10 ($0.43 on 8 Dec, $1.59 on 13 Dec).
+
+- **Sprint 9:** 50 of 50 candidates judged on each base after a fix (long rationales are now trimmed to 80 words, not rejected). The bases agree on 94% of verdicts. 44 of 50 are inconclusive; T CrB's 1946 eruption is inconclusive.
+- **Sprint 10:** on 100 cases with known answers, the judge alone scores balanced accuracy 0.595; the full debate 0.508 (-0.087, interval -0.135 to -0.040) and the Skeptic arm 0.532 (-0.063). **The debate is cut from the verdict** (plan 8.3). `crew run` defaults to the judge alone, and Maury and Payne still argue after the verdict for the case file. No arm ever calls a not-real case real; the judge alone finds 19% of the real ones.
+- **Block 2 (century summary) hurts:** removing it raises balanced accuracy by 0.079 (+0.024 to +0.143). Block 3 pays for its tokens. Blocks 4 and 9 are not shown either way. No block is removed yet.
+- **Next lever:** Cannon's rubric and block 2. That is a prompt change, written up and not made.
+
 ### 2026-11-27 -- Sprint 12 classifier A (Mac side)
 
 Spec: `.kiro/specs/s12-classifier-a/`. Record: `0015`. Model card: `classifier-a-v0`. 300 more cutouts on plates disjoint from gold (5,598 training crops), the shape-column baseline, the probe on frozen ConvNeXt-Tiny features, the last-stage fine-tune and temperature scaling on the Mac, and a gate harness that scores gold when it exists. **Interim, on weak labels (not the gate):** fine-tuned recall at 1% FPR 0.256 (0.136 to 0.430) against 0.146 (0.113 to 0.324) for the shape columns; intervals overlap. The gate waits for your gold labels; the AWS job is prepared in `infra/aws/` and waits for your account and go.
@@ -666,7 +675,7 @@ class Maury(Agent, llm=crew_llm):
 
 Verdict classes: `real_event`, `artifact`, `inconclusive`. Each carries a cause code, a confidence, the evidence ids relied on, and a rationale under 80 words. `inconclusive` with a high L2 score goes to the human review queue.
 
-**The debate has to justify itself.** Ablation in the benchmark: judge alone, judge plus Skeptic only, full debate. If the full debate doesn't change verdicts for the better, it gets cut and the write-up says so.
+**The debate has to justify itself.** Ablation in the benchmark: judge alone, judge plus Skeptic only, full debate. If the full debate doesn't change verdicts for the better, it gets cut and the write-up says so. **[rev 2026-12-13]** Measured in Sprint 10 (`0013`): the full debate is worse than the judge alone (balanced accuracy -0.087, interval -0.135 to -0.040), so it is cut from the verdict. Maury and Payne still write the arguments for the case file, after the verdict, so every case file keeps the argument against.
 
 ### 8.4 Context engineering
 
@@ -1171,8 +1180,8 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 | Sprint | Goal | Exit test |
 |---|---|---|
 | **S8** NOOA spike and MCP **[built and run live 2026-11-27; see the changelog]** | One agent (Maury) end to end. Gateway confirmed. Trace viewer up. Both MCP servers with cache. Container. | 10 of 10 packets return a schema-valid argument, on NOOA and on the fallback base class |
-| **S9** Packets and full crew **[built offline 2026-11-27; the live run needs the key]** | Packet builder, all six agents, debate loop, claim validator | 50 candidates judged end to end with case files |
-| **S10** Crew evaluation **[built offline 2026-11-27; the live run needs the key]** | L3 benchmark v0, debate ablation, packet-block ablation | Decision on whether the debate stays, with numbers |
+| **S9** Packets and full crew **[built and run live 2026-12-13; 50 of 50 on both bases]** | Packet builder, all six agents, debate loop, claim validator | 50 candidates judged end to end with case files |
+| **S10** Crew evaluation **[done 2026-12-13: the debate is cut from the verdict, see `0013`]** | L3 benchmark v0, debate ablation, packet-block ablation | Decision on whether the debate stays, with numbers |
 
 ### Phase 4 -- Labels and classifier A
 

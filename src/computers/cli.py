@@ -473,14 +473,14 @@ def _crew_run(args: argparse.Namespace) -> int:
                         reasoning={"enabled": False} if args.reasoning == "off" else None)  # fmt: skip
     cache_dir = Path(args.cache_dir) if args.cache_dir else data_dir / "llm_cache"
     cands = fleming.select(data_dir, args.n)
-    print(f"crew run on {args.base}: {len(cands)} candidates ({sum(c.reference for c in cands)} references), model {cfg.model} via "
+    print(f"crew run on {args.base}, arm {args.arm}: {len(cands)} candidates ({sum(c.reference for c in cands)} references), model {cfg.model} via "
           f"{cfg.provider}, cap ${L.RunBudget().cap_usd:.2f}, cache {cache_dir}")  # fmt: skip
     if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
         print("not run")
         return 1
     r = CR.run_crew(cands, base=args.base, cfg=cfg, out_dir=data_dir / "gold" / "case_files", cache_dir=cache_dir,
                     log_path=data_dir / "llm_log" / f"crew-{args.base}.jsonl", snapshot_digest=SnapshotStore(data_dir).digest(),
-                    concurrency=args.concurrency, review_queue=data_dir / "gold" / "review_queue.jsonl")  # fmt: skip
+                    concurrency=args.concurrency, review_queue=data_dir / "gold" / "review_queue.jsonl", arm=args.arm)  # fmt: skip
     rep = data_dir / "reports"
     rep.mkdir(parents=True, exist_ok=True)
     (rep / f"crew-run-{args.base}.json").write_text(json.dumps(r, indent=1) + "\n")
@@ -710,6 +710,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_crew.add_argument("--per-family", type=int, default=10, help="for `bench-build`")
     p_crew.add_argument("--seed", type=int, default=0, help="for `bench-build`")
     p_crew.add_argument("--base", choices=["nooa", "fallback"], default="nooa", help="for `run`")
+    p_crew.add_argument("--arm", choices=["judge", "skeptic", "full"], default="judge",
+                        help="for `run`: judge (default since Sprint 10: Cannon decides alone; Maury and Payne argue for the case file only), skeptic, or the full debate")
     p_crew.add_argument("--concurrency", type=int, default=4, help="for `run`: candidates judged at once")
     p_crew.add_argument("--model", default="anthropic/claude-haiku-5.5")
     p_crew.add_argument("--provider", default="anthropic", help="the OpenRouter provider tag to pin")

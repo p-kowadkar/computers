@@ -26,16 +26,20 @@ __all__ = ["compare", "format_comparison", "format_report", "run_crew"]
 NOTE = "This report measures form, cost and reproducibility. It does not measure whether a verdict is right: there are no gold labels yet."
 
 
-async def _one(c: Candidate, base: str, make_gateway: Any, checks: Checks, model: str) -> Any:
+ARM_DEFAULT = "judge"  # Sprint 10: the full debate and the Skeptic arm both scored worse than the judge alone (record 0013)
+
+
+async def _one(c: Candidate, base: str, make_gateway: Any, checks: Checks, model: str, arm: str = ARM_DEFAULT) -> Any:
     gw = make_gateway(c.packet.candidate_id)
+    kw = {"n_triggers": c.n_triggers, "checks": checks, "model_id": model, "arm": arm, "record_arguments": arm == "judge"}
     if base == "fallback":
-        return await run_debate(c.packet, fallback_agents(gw), n_triggers=c.n_triggers, checks=checks, model_id=model)
+        return await run_debate(c.packet, fallback_agents(gw), **kw)
     from computers.crew.base import nooa_client
 
     with L.Shim(gw) as shim:
         client = nooa_client(shim.base_url)
         try:
-            return await run_debate(c.packet, nooa_agents(client, gw), n_triggers=c.n_triggers, checks=checks, model_id=model)
+            return await run_debate(c.packet, nooa_agents(client, gw), **kw)
         finally:
             await client.aclose()
 
@@ -55,6 +59,7 @@ def run_crew(
     concurrency: int = 4,
     checks: Checks | None = None,
     review_queue: str | os.PathLike[str] | None = None,
+    arm: str = ARM_DEFAULT,
 ) -> dict[str, Any]:
     if base not in ("nooa", "fallback"):
         raise ValueError("base must be nooa or fallback")
@@ -70,7 +75,7 @@ def run_crew(
 
         async def guarded(c: Candidate) -> Any:
             async with sem:
-                return await _one(c, base, make_gateway, checks, cfg.model)
+                return await _one(c, base, make_gateway, checks, cfg.model, arm)
 
         return await asyncio.gather(*(guarded(c) for c in candidates))
 
@@ -78,12 +83,14 @@ def run_crew(
     cases: list[CaseFile] = []
     queued = 0
     for c, res in zip(candidates, results, strict=True):
-        case = build_case(res, base=base, reference=c.reference, snapshot_digest=snapshot_digest, model=cfg.model, provider=cfg.provider)
+        case = build_case(res, base=base, reference=c.reference, snapshot_digest=snapshot_digest, model=cfg.model, provider=cfg.provider, arm=arm)
         write_case(case, out_dir / base)
         cases.append(case)
         if review_queue is not None:
             queued += append_review_queue(case, review_queue, c.l2_score)
-    return report(cases, candidates, base=base, budget=budget, queued=queued)
+    out = report(cases, candidates, base=base, budget=budget, queued=queued)
+    out["arm"] = arm
+    return out
 
 
 def report(cases: Sequence[CaseFile], candidates: Sequence[Candidate], *, base: str, budget: L.RunBudget, queued: int) -> dict[str, Any]:

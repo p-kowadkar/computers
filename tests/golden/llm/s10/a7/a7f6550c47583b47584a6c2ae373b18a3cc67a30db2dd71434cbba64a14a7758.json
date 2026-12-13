@@ -1,0 +1,1 @@
+{"cost_source": "estimated", "cost_usd": 0.0005833, "created": 1797173017.172, "model": "anthropic/claude-haiku-5.5", "provider": "anthropic", "text": "{\"verdict\":\"artifact\",\"cause\":\"annotation\",\"confidence\":0.0,\"evidence_ids\":[],\"rationale\":\"Invalid placeholder\"}", "tokens_in": 5558, "tokens_out": 55}

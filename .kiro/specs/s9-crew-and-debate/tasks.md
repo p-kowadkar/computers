@@ -32,13 +32,13 @@
   - `fleming.py`, `computers crew run` and the comparison report. Tests on saved packets with a scripted model: the same run twice from the cache gives the same files at zero cost, and a failed candidate does not stop the run.
   - _R2.3, R7_
 
-- [ ] 9. The live runs (needs the key)
+- [x] 9. The live runs (needs the key)
   - 50 candidates on NOOA, then on the in-house base, then the comparison. Commit the responses if under 5 MB. Write the numbers into `0012`.
   - _R7_
 
-- [ ] 10. Decision record and docs
+- [x] 10. Decision record and docs
   - `0012`, `plan.md` (8.1, 8.3, 8.4, changelog, S9 row), `tech.md`, `structure.md`, `astro-domain.md` if findings change code, the README.
   - _plan changelog_
 
-- [ ] 11. Exit test and report
+- [x] 11. Exit test and report
   - `uv run pytest` (with and without the groups), `ruff`, secret scan, schema, thresholds, snapshot and `bench check`, `pre-commit run --all-files`, the container test. Show: 50 case files, the verdict and cause counts, the rebuttal share, what the validator and its report-only checks removed, the two-base comparison, cost. Report and go on to Sprint 10.

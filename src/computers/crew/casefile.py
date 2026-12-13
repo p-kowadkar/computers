@@ -34,7 +34,7 @@ def _clean_summary(text: str) -> tuple[str, PolicyEvent | None]:
 
 
 def build_case(
-    res: DebateResult, *, base: str, reference: bool, snapshot_digest: str, model: str, provider: str
+    res: DebateResult, *, base: str, reference: bool, snapshot_digest: str, model: str, provider: str, arm: str = "full"
 ) -> CaseFile:
     pk = res.packet
     summary, ev = _clean_summary(res.summary) if res.summary else ("", None)
@@ -42,7 +42,7 @@ def build_case(
     calls = [{k: r.get(k) for k in ("method", "cache_key", "hit", "tokens_in", "tokens_out", "cost_usd", "status", "cost_source")} for r in res.calls]
     prov = {
         "snapshot_digest": snapshot_digest, "code_version": __version__, "packet_version": pk.packet_version, "base": base,
-        "model": model, "provider": provider, "calls": calls, "n_calls": len(calls),
+        "model": model, "provider": provider, "arm": arm, "calls": calls, "n_calls": len(calls),
         "tokens_in": sum(int(c["tokens_in"] or 0) for c in calls), "tokens_out": sum(int(c["tokens_out"] or 0) for c in calls),
         "cost_usd": round(sum(float(c["cost_usd"] or 0) for c in calls), 6),
         "rebuttal_written": res.maury_rebuttal is not None, "token_estimate": pk.token_estimate, "packet_cuts": list(pk.cuts),
@@ -88,6 +88,8 @@ def to_markdown(case: CaseFile) -> str:
     lines += ["## Not available yet", ""] + [f"- {x}" for x in case.unavailable + case.not_yet_available] + [""]
     lines += ["## Evidence", "", "| Id | Block | Kind | Fact |", "|---|---|---|---|"]
     lines += [f"| {e.id} | {e.block} | {e.kind} | `{json.dumps(e.payload, sort_keys=True, separators=(',', ':'))}` |" for e in case.evidence]
+    if case.provenance.get("arm") == "judge":
+        lines += ["", "*The verdict was made by Cannon alone on the evidence table. The two arguments below were written for the reader; Cannon did not see them (Sprint 10, record 0013).*"]
     lines += ["", "## The argument against: Maury, the Skeptic", ""] + _claim_lines(case.maury)
     lines += ["", "## The argument for: Payne, the Advocate", ""] + _claim_lines(case.payne)
     if case.rebuttal_written:

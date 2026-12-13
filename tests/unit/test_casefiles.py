@@ -44,7 +44,9 @@ def test_every_candidate_gets_a_json_and_a_markdown_case_file_with_every_section
         assert section in md, section
     p = case.provenance
     assert p["snapshot_digest"] == "sha256:test" and p["packet_version"] == "v1" and p["base"] == "fallback" and p["model"] == CFG.model
-    assert p["n_calls"] == len(p["calls"]) >= 5 and all(c["method"] for c in p["calls"]) and case.verdict.prompt_hash
+    # the default arm since Sprint 10: Cannon alone, then Maury and Payne for the reader, then the summary
+    assert [c["method"] for c in p["calls"]] == ["judge", "argue_artifact", "argue_real", "write_summary"] and p["arm"] == "judge"
+    assert case.verdict.prompt_hash and case.maury and case.payne and "Cannon did not see them" in md
 
 
 def test_removed_claims_are_struck_through_and_report_only_flags_are_listed_as_kept(tmp_path):
@@ -87,7 +89,7 @@ def test_a_disappearance_headline_never_says_vanished_and_a_real_verdict_is_capp
 def test_the_report_counts_verdicts_causes_rebuttals_and_cost_and_lists_known_variables(tmp_path):
     rep, t = run(tmp_path)
     assert rep["verdicts"] == {"inconclusive": 4} and rep["calls"] == len(t.calls) and rep["cost_usd"] == pytest.approx(0.001 * len(t.calls))
-    assert 0 < rep["rebuttal_share"] <= 1 and rep["note"].startswith("This report measures form")
+    assert rep["rebuttal_share"] == 0 and rep["arm"] == "judge" and rep["note"].startswith("This report measures form")
     assert [x["candidate_id"] for x in rep["reading_aid_known_variables"]] == ["cand1"]
     assert "not a score" in R.format_report(rep)
 
@@ -202,3 +204,21 @@ def test_key_info_sends_the_key_only_in_the_authorization_header():
     assert L.key_info("k-123", transport=T()) == (200, {"data": {"label": "x"}})
     url, headers, payload = seen[0]
     assert url == L.KEY_URL and headers == {"Authorization": "Bearer k-123"} and payload == {}
+
+
+def test_the_full_debate_is_still_available_as_an_arm_and_cannon_then_sees_the_arguments(tmp_path):
+    t = Scripted()
+    rep, _ = run(tmp_path, t=t, arm="full")
+    assert rep["arm"] == "full" and rep["rebuttal_share"] > 0
+    judge = next(c for c in t.calls if c["key"] == "JudgeReply")
+    assert "Plate offsets vary" in json.dumps(judge["payload"]["messages"])  # Maury's claim reached Cannon
+
+
+def test_under_the_judge_arm_cannon_never_sees_the_arguments(tmp_path):
+    t = Scripted()
+    run(tmp_path, t=t)
+    for c in (c for c in t.calls if c["key"] == "JudgeReply"):
+        blob = json.dumps(c["payload"]["messages"])
+        assert "Plate offsets vary" not in blob and "The points span several series" not in blob
+    first = [c["key"] for c in t.calls][:1]
+    assert first == ["JudgeReply"]  # the verdict comes before either argument is written

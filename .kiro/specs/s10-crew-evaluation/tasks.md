@@ -19,12 +19,12 @@
 - [x] 5. Build the real case set and the estimate (offline)
   - Run `crew bench build` on the dev data; record the counts and the estimated cost.
 
-- [ ] 6. The live run (needs the key)
+- [x] 6. The live run (needs the key)
   - Three arms and four block ablations. Commit the responses if under 5 MB.
 
-- [ ] 7. Decision, docs and the default arm
+- [x] 7. Decision, docs and the default arm
   - `0013`, `plan.md` (8.3, 10.5, changelog, S10 row), and the default arm of `crew run` if the debate is cut.
   - _R4_
 
-- [ ] 8. Exit test and report
+- [x] 8. Exit test and report
   - The full suite, pre-commit, the container. Report and go on to Sprint 11.

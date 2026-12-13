@@ -27,3 +27,20 @@ Replayed from the cache with no key: **50 of 50 get a verdict at no cost** (44 i
 ## What it says so far (form, not accuracy)
 
 Cannon almost never commits. 44 of 50 inconclusive, including a nova eruption seen on 26 plates of 3 series and 14 catalogued variables. That may be the right answer without images, or a judge that is too cautious to be useful. Sprint 10's benchmark measures it: its real cases score as correct only if Cannon says `real_event`.
+
+## Second live round (2026-12-13, run by the owner)
+
+| | NOOA | In-house fallback |
+|---|---|---|
+| Verdicts | 50 of 50 | 50 of 50 |
+| Failures | 0 | 0 |
+| Inconclusive / artifact | 44 / 6 | 45 / 5 |
+| Rebuttal written | 98% | 100% |
+| Rationale trimmed to 80 words | 35 | 18 |
+| Cost | $0.03 (306 of 341 calls from the cache) | $0.42 (fresh) |
+
+- **The two bases agree on 47 of 50 verdicts (94%), and on the cause for the same 47.** A fresh run costs the same on either ($0.43 on 8 Dec for NOOA, $0.42 today for the fallback). Neither base is better on this evidence, which settles the comparison promised in `0010`: NOOA stays, with the in-house base as the tested fallback.
+- **T CrB's 1946 eruption is `inconclusive` on both.**
+- **The validator removed nothing on either base.** The report-only checks flagged ungrounded numbers (121 and 166 claims), wrong event kinds (46 and 63) and forbidden words (25 and 12). These stay off; Sprint 10 did not test them.
+- Fixtures: `tests/golden/llm/s9/` (3.8 MB) and `tests/golden/llm/s10/` (4.4 MB).
+
