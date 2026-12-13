@@ -318,7 +318,7 @@ def cmd_crew(args: argparse.Namespace) -> int:
         return _crew_key()
     if args.action == "run":
         return _crew_run(args)
-    if args.action in ("bench-build", "bench-run"):
+    if args.action in ("bench-build", "bench-run", "bench-decide"):
         return _crew_bench(args)
     if args.action == "compare":
         from computers.crew import run as CR
@@ -420,10 +420,28 @@ def _crew_bench(args: argparse.Namespace) -> int:
     from computers.data.snapshot import SnapshotStore
 
     data_dir = Path(args.data_dir)
-    path = data_dir / "gold" / "l3bench" / B.VERSION / "cases.json"
+    path = Path(args.cases) if args.cases else data_dir / "gold" / "l3bench" / B.VERSION / "cases.json"
+    rep = data_dir / "reports"
+    if args.action == "bench-decide":
+        if not args.confirm_report:
+            print("crew: bench-decide needs --confirm-report NAME (the report of the confirmation set)")
+            return 1
+        v0, conf = (json.loads((rep / f"{n}.json").read_text()) for n in (args.report, args.confirm_report))
+        d = B.decide(v0, conf)
+        (rep / f"{args.report}-decision.json").write_text(json.dumps(d, indent=1) + "\n")
+        print("\n".join(d["reasons"]) + f"\ndefault arm after this decision: {d['default_arm']}")
+        return 0
     if args.action == "bench-build":
-        cases = B.build_cases(data_dir, per_family=args.per_family, seed=args.seed, say=print)
-        B.save_cases(cases, path, seed=args.seed, per_family=args.per_family, snapshot_digest=SnapshotStore(data_dir).digest())
+        exclude: set[str] = set()
+        if args.exclude:
+            exclude = {c.case_id for c in B.load_cases(args.exclude) if c.group == "injected"}
+            print(f"excluding the {len(exclude)} injected cases of {args.exclude}")
+        if path.exists() and not args.yes:
+            print(f"crew: {path} exists; add --yes to replace it")
+            return 1
+        cases = B.build_cases(data_dir, per_family=args.per_family, seed=args.seed, exclude=exclude, say=print)
+        B.save_cases(cases, path, seed=args.seed, per_family=args.per_family, snapshot_digest=SnapshotStore(data_dir).digest(),
+                     excluded_from=args.exclude)  # fmt: skip
         print(f"wrote {len(cases)} cases to {path}")
         return 0
     if not _key_or_offline(args):
@@ -434,22 +452,24 @@ def _crew_bench(args: argparse.Namespace) -> int:
     cases = B.load_cases(path)
     arms = tuple(a for a in args.arms.split(",") if a)
     blocks = tuple(int(b) for b in args.blocks.split(",") if b)
+    variants = tuple(v for v in args.judge_variants.split(",") if v)
     cfg = L.ModelConfig(args.model, args.provider, args.price_in, args.price_out, max_tokens=args.max_tokens,
                         reasoning={"enabled": False} if args.reasoning == "off" else None)  # fmt: skip
     cache_dir = Path(args.cache_dir) if args.cache_dir else data_dir / "llm_cache"
-    print(f"L3 benchmark on {args.base}: {len(cases)} cases, arms {arms}, blocks {blocks}; model {cfg.model} via {cfg.provider}; "
-          f"estimated ${B.estimate_cost(len(cases), arms, blocks):.2f} before the cache, cap ${L.RunBudget().cap_usd:.2f}")  # fmt: skip
+    print(f"L3 benchmark on {args.base}: {len(cases)} cases from {path}, arms {arms}, blocks {blocks}, judge prompts {variants or 'base only'}; "
+          f"model {cfg.model} via {cfg.provider}; estimated ${B.estimate_cost(len(cases), arms, blocks, variants):.2f} before the cache, "
+          f"cap ${L.RunBudget().cap_usd:.2f}; report {rep / args.report}.txt")  # fmt: skip
     if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
         print("not run")
         return 1
     log = data_dir / "llm_log" / f"l3bench-{args.base}.jsonl"
-    r = B.run_bench(cases, cfg=cfg, cache_dir=cache_dir, log_path=log, arms=arms, blocks=blocks, base=args.base,
-                    concurrency=args.concurrency, say=print)  # fmt: skip
-    rep = data_dir / "reports"
+    r = B.run_bench(cases, cfg=cfg, cache_dir=cache_dir, log_path=log, arms=arms, blocks=blocks, judge_variants=variants,
+                    base=args.base, concurrency=args.concurrency, say=print)  # fmt: skip
+    r["cases_path"] = str(path)
     rep.mkdir(parents=True, exist_ok=True)
-    (rep / "l3bench.json").write_text(json.dumps(r, indent=1) + "\n")
+    (rep / f"{args.report}.json").write_text(json.dumps(r, indent=1) + "\n")
     text = B.format_report(r)
-    (rep / "l3bench.txt").write_text(text + "\n")
+    (rep / f"{args.report}.txt").write_text(text + "\n")
     print(text)
     if args.fixtures:
         from computers.crew import spike
@@ -703,10 +723,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_ml.set_defaults(func=cmd_ml)
 
     p_crew = sub.add_parser("crew", help="the crew: spike (Maury only), run (the full debate on N candidates), compare (the two bases)")
-    p_crew.add_argument("action", choices=["key", "spike", "run", "compare", "bench-build", "bench-run"])
+    p_crew.add_argument("action", choices=["key", "spike", "run", "compare", "bench-build", "bench-run", "bench-decide"])
     p_crew.add_argument("--offline", action="store_true", help="for `run` and `bench-run`: saved responses only, no key needed")
     p_crew.add_argument("--arms", default="judge,skeptic,full", help="for `bench-run`")
     p_crew.add_argument("--blocks", default="2,3,4,9", help="for `bench-run`: blocks removed one at a time from the judge arm")
+    p_crew.add_argument("--judge-variants", default="", help="for `bench-run`: Cannon prompt variants (v1,v2), each alone and without each block")
+    p_crew.add_argument("--cases", help="for `bench-build` (written) and `bench-run` (read): default data/gold/l3bench/v0/cases.json")
+    p_crew.add_argument("--exclude", help="for `bench-build`: a case file whose injected cases the new set may not reuse")
+    p_crew.add_argument("--report", default="l3bench", help="for `bench-run` and `bench-decide`: report name under data/reports")
+    p_crew.add_argument("--confirm-report", help="for `bench-decide`: the report of the confirmation set (record 0017)")
     p_crew.add_argument("--per-family", type=int, default=10, help="for `bench-build`")
     p_crew.add_argument("--seed", type=int, default=0, help="for `bench-build`")
     p_crew.add_argument("--base", choices=["nooa", "fallback"], default="nooa", help="for `run`")
@@ -722,7 +747,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_crew.add_argument("--reasoning", choices=["default", "off"], default="default", help="off sends reasoning {enabled: false} to OpenRouter")
     p_crew.add_argument("--cache-dir", help="response cache (default data/llm_cache)")
     p_crew.add_argument("--fixtures", help="copy the packets and the responses of this run here (tests/golden/llm)")
-    p_crew.add_argument("--yes", action="store_true", help="do not ask before the paid calls")
+    p_crew.add_argument("--yes", action="store_true", help="do not ask before the paid calls; for `bench-build`, replace an existing case file")
     p_crew.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
     p_crew.set_defaults(func=cmd_crew)
 

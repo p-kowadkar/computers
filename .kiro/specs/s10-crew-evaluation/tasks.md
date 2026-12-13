@@ -28,3 +28,12 @@
 
 - [x] 8. Exit test and report
   - The full suite, pre-commit, the container. Report and go on to Sprint 11.
+
+## Follow-up: Cannon's judge prompt and block 2 (record 0017)
+
+- [x] 9. Two prompt variants for the judge alone, on both bases
+  - `agents.ROLES["cannon_v1"|"cannon_v2"]`, `judge_spec`, literal NOOA classes, `--judge-variants`. Tests: the texts, the docstrings, the prompt that reaches the model.
+- [x] 10. A confirmation set and the rule, fixed before the run
+  - `bench-build --cases --exclude` (50 new planted signals), `l3bench.decide`, `bench-decide`. Tests: each branch of the rule, including a failed confirmation and an arm below the specificity floor.
+- [ ] 11. The live run (owner's terminal, about $0.56)
+- [ ] 12. Record the result in `0017` and `plan.md`; change the default arm of `crew run` only if `decide` says so

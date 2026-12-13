@@ -17,13 +17,14 @@ import hashlib
 import json
 import os
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from computers.crew import agents as A
 from computers.crew import llm as L
 from computers.crew.debate import drop_block, fallback_agents, nooa_agents, run_debate
 from computers.crew.fleming import ensemble_for
@@ -34,8 +35,11 @@ __all__ = [
     "ARM_CALLS",
     "BLOCKS",
     "FAMILIES",
+    "SPEC_FLOOR",
     "Case",
+    "arm_name",
     "build_cases",
+    "decide",
     "estimate_cost",
     "format_report",
     "load_cases",
@@ -85,8 +89,13 @@ def _packet(case_id: str, star: dict, trig: Any, inp: Any, ens: dict) -> Context
 # ---------------------------------------------------------------------------- the case set
 
 
-def build_cases(data_dir: str | os.PathLike[str], *, per_family: int = 10, seed: int = 0, say: Callable[[str], None] = lambda _: None) -> list[Case]:
-    """The labelled case set of the dev split, fixed by the seed."""
+def build_cases(data_dir: str | os.PathLike[str], *, per_family: int = 10, seed: int = 0, exclude: Collection[str] = (),
+                say: Callable[[str], None] = lambda _: None) -> list[Case]:  # fmt: skip
+    """The labelled case set of the dev split, fixed by the seed.
+
+    `exclude` holds case ids an injected case may not take, so a confirmation set gets planted signals that no earlier
+    set used. The constant and known-variable groups are deterministic and are the same in every set.
+    """
     import pyarrow.parquet as pq
 
     from computers.bench.inject import inject
@@ -136,6 +145,8 @@ def build_cases(data_dir: str | os.PathLike[str], *, per_family: int = 10, seed:
                 continue
             trig = next((t for t in hit if t.kind == FAMILY_TYPE[fam]), hit[0])
             cid = _case_id("injected", hid, fam, spec.amplitude_index, spec.replicate, round(trig.epoch_start, 2))
+            if cid in exclude:
+                continue
             pk = _packet(cid, stars[tile_of[hid]][hid], trig, inp, ensemble_for(ctx, hid, curve, trig.evidence))
             cases.append(Case(cid, "injected", True, fam, tile_of[hid], hid, pk))
             got += 1
@@ -183,11 +194,14 @@ def build_cases(data_dir: str | os.PathLike[str], *, per_family: int = 10, seed:
     return sorted(cases, key=lambda c: c.case_id)
 
 
-def save_cases(cases: Sequence[Case], path: str | os.PathLike[str], *, seed: int, per_family: int, snapshot_digest: str) -> None:
+def save_cases(cases: Sequence[Case], path: str | os.PathLike[str], *, seed: int, per_family: int, snapshot_digest: str,
+               excluded_from: str | None = None) -> None:  # fmt: skip
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"version": VERSION, "seed": seed, "per_family": per_family, "snapshot_digest": snapshot_digest,
-                             "counts": dict(Counter(c.group for c in cases)), "cases": [c.to_dict() for c in cases]}, indent=1) + "\n")  # fmt: skip
+    head = {"version": VERSION, "seed": seed, "per_family": per_family, "snapshot_digest": snapshot_digest}
+    if excluded_from:
+        head["injected_cases_excluded_from"] = excluded_from
+    p.write_text(json.dumps({**head, "counts": dict(Counter(c.group for c in cases)), "cases": [c.to_dict() for c in cases]}, indent=1) + "\n")
 
 
 def load_cases(path: str | os.PathLike[str]) -> list[Case]:
@@ -198,25 +212,32 @@ def load_cases(path: str | os.PathLike[str]) -> list[Case]:
 # ------------------------------------------------------------------------------- the runs
 
 
-def estimate_cost(n_cases: int, arms: Sequence[str], blocks: Sequence[int]) -> float:
-    calls = n_cases * (sum(ARM_CALLS[a] for a in arms) + len(blocks) * ARM_CALLS["judge"])
-    return round(calls * COST_PER_CALL, 2)
+def estimate_cost(n_cases: int, arms: Sequence[str], blocks: Sequence[int], judge_variants: Sequence[str] = ()) -> float:
+    """Before the cache. Each judge variant runs alone and once per removed block."""
+    per_case = sum(ARM_CALLS[a] for a in arms) + (1 + len(judge_variants)) * len(blocks) * ARM_CALLS["judge"]
+    per_case += len(judge_variants) * ARM_CALLS["judge"]
+    return round(n_cases * per_case * COST_PER_CALL, 2)
+
+
+def arm_name(arm: str, block: int | None = None, variant: str | None = None) -> str:
+    """'judge', 'judge-no-block-2', 'judge-v1', 'judge-v1-no-block-2', 'full', ..."""
+    return arm + (f"-{variant}" if variant else "") + (f"-no-block-{block}" if block is not None else "")
 
 
 def _run_arm(cases: Sequence[Case], arm: str, block: int | None, make_gateway: Callable[[str], L.Gateway], base: str, model: str,
-             concurrency: int) -> dict[str, dict[str, Any]]:  # fmt: skip
+             concurrency: int, variant: str | None = None) -> dict[str, dict[str, Any]]:  # fmt: skip
     async def one(c: Case) -> tuple[str, dict[str, Any]]:
         pk = drop_block(c.packet, block) if block is not None else c.packet
-        gw = make_gateway(f"{arm}-{block}-{c.case_id}")
+        gw = make_gateway(f"{arm}{'-' + variant if variant else ''}-{block}-{c.case_id}")
         if base == "fallback":
-            res = await run_debate(pk, fallback_agents(gw), arm=arm, summary=False, model_id=model)
+            res = await run_debate(pk, fallback_agents(gw, judge_variant=variant), arm=arm, summary=False, model_id=model)
         else:
             from computers.crew.base import nooa_client
 
             with L.Shim(gw) as shim:
                 client = nooa_client(shim.base_url)
                 try:
-                    res = await run_debate(pk, nooa_agents(client, gw), arm=arm, summary=False, model_id=model)
+                    res = await run_debate(pk, nooa_agents(client, gw, judge_variant=variant), arm=arm, summary=False, model_id=model)
                 finally:
                     await client.aclose()
         calls = res.calls
@@ -247,6 +268,7 @@ def run_bench(
     log_path: str | os.PathLike[str],
     arms: Sequence[str] = ("judge", "skeptic", "full"),
     blocks: Sequence[int] = BLOCKS,
+    judge_variants: Sequence[str] = (),
     base: str = "nooa",
     budget: L.RunBudget | None = None,
     transport: Any = None,
@@ -266,14 +288,31 @@ def run_bench(
         runs[arm] = _run_arm(cases, arm, None, make_gateway, base, cfg.model, concurrency)
     for b in blocks:
         say(f"judge without block {b} ...")
-        runs[f"judge-no-block-{b}"] = _run_arm(cases, "judge", b, make_gateway, base, cfg.model, concurrency)
+        runs[arm_name("judge", b)] = _run_arm(cases, "judge", b, make_gateway, base, cfg.model, concurrency)
+    for v in judge_variants:
+        A.judge_spec(v)  # an unknown variant fails before any call
+        say(f"judge, prompt {v} ...")
+        runs[arm_name("judge", None, v)] = _run_arm(cases, "judge", None, make_gateway, base, cfg.model, concurrency, v)
+        for b in blocks:
+            say(f"judge, prompt {v}, without block {b} ...")
+            runs[arm_name("judge", b, v)] = _run_arm(cases, "judge", b, make_gateway, base, cfg.model, concurrency, v)
     scored = {name: score(cases, r) for name, r in runs.items()}
     diffs = {}
-    pairs = [("full", "judge"), ("skeptic", "judge"), ("full", "skeptic")] + [(f"judge-no-block-{b}", "judge") for b in blocks]
+    pairs = [("full", "judge"), ("skeptic", "judge"), ("full", "skeptic")] + [(arm_name("judge", b), "judge") for b in blocks]
+    for i, v in enumerate(judge_variants):
+        pairs.append((arm_name("judge", None, v), "judge"))  # the prompt, on the same packet
+        for b in blocks:
+            nb = arm_name("judge", b, v)
+            pairs.append((nb, arm_name("judge", b)))  # the prompt, both without block b
+            pairs.append((nb, arm_name("judge", None, v)))  # the block, under this prompt
+            pairs.append((nb, "judge"))  # both changes against the current default
+        for w in judge_variants[:i]:
+            pairs.append((arm_name("judge", None, v), arm_name("judge", None, w)))
     for a, b in pairs:
         if a in runs and b in runs:
             diffs[f"{a} minus {b}"] = paired_difference(cases, runs[a], runs[b], n_boot=n_boot)
     return {"note": NOTE, "version": VERSION, "base": base, "model": cfg.model, "provider": cfg.provider, "cases": len(cases),
+            "case_ids": sorted(c.case_id for c in cases), "judge_variants": list(judge_variants),
             "groups": dict(Counter(c.group for c in cases)), "arms": scored, "differences": diffs,
             "spent_usd": round(budget.spent, 4), "cap_usd": budget.cap_usd, "runs": runs}  # fmt: skip
 
@@ -348,6 +387,68 @@ def format_report(r: dict[str, Any]) -> str:
         lines.append(f"  {name:<20} {s['verdicts_by_group']}")
     lines += ["", "Paired differences in balanced accuracy (95% bootstrap interval):"]
     for k, d in r["differences"].items():
-        lines.append(f"  {k:<32} {d['difference']:+.3f} ({d['low']:+.3f} to {d['high']:+.3f})  {d['verdict']}")
+        lines.append(f"  {k:<44} {d['difference']:+.3f} ({d['low']:+.3f} to {d['high']:+.3f})  {d['verdict']}")
     lines.append(f"\nSpent ${r['spent_usd']:.4f} of a ${r['cap_usd']:.2f} cap.")
     return "\n".join(lines)
+
+
+# ------------------------------------------------------------- the judge-prompt decision
+
+SPEC_FLOOR = 0.97  # record 0017: a winning arm calls at most 1 of the 37 not-real cases of v0 real
+
+
+def decide(v0: dict[str, Any], confirm: dict[str, Any], block: int = 2) -> dict[str, Any]:
+    """Record 0017's rule, fixed before the run, applied to two benchmark reports (the selection set and a confirmation
+    set with new planted signals). Each change is adopted only on its own paired difference, on both sets.
+
+    1. The winner is the variant arm (prompt v, with or without `block`) with the highest balanced accuracy on `v0`
+       among those with specificity at least SPEC_FLOOR. Ties go to the arm that keeps the block, then to the earlier
+       variant.
+    2. Its prompt is adopted if it beats the base prompt on the same packet with an interval above zero on both sets,
+       and its specificity on the confirmation set is at least SPEC_FLOOR.
+    3. The block is removed if, under the prompt in use after step 2, the arm without it beats the arm with it with an
+       interval above zero on both sets, and its specificity is at least SPEC_FLOOR on both.
+    """
+    if set(v0.get("case_ids", [])) == set(confirm.get("case_ids", [None])):
+        raise ValueError("the confirmation report was run on the same cases as the selection report")
+    names = [arm_name("judge", b, v) for v in A.JUDGE_VARIANTS for b in (None, block)]
+    need = {"judge", arm_name("judge", block), *names}
+    for label, r in (("selection", v0), ("confirmation", confirm)):
+        missing = sorted(need - set(r["arms"]))
+        if missing:
+            raise KeyError(f"the {label} report lacks the arms {missing}; run bench-run with --arms judge --blocks {block} "
+                           f"--judge-variants {','.join(A.JUDGE_VARIANTS)}")  # fmt: skip
+    reasons: list[str] = []
+
+    def ok(r: dict[str, Any], a: str, b: str) -> bool:
+        return r["differences"][f"{a} minus {b}"]["low"] > 0
+
+    def spec(r: dict[str, Any], a: str) -> float:
+        return float(r["arms"][a]["specificity"])
+
+    eligible = [a for a in names if spec(v0, a) >= SPEC_FLOOR]
+    for a in names:
+        if a not in eligible:
+            reasons.append(f"{a}: specificity {spec(v0, a):.3f} on the selection set is below {SPEC_FLOOR}")
+    winner = min(eligible, key=lambda a: (-v0["arms"][a]["balanced_accuracy"], "-no-block-" in a, names.index(a)), default=None)
+    variant = None
+    adopt = False
+    if winner is None:
+        reasons.append("no variant arm is eligible, so the base prompt stays")
+    else:
+        variant = winner.split("-")[1]
+        same_packet = arm_name("judge", block if "-no-block-" in winner else None)
+        adopt = ok(v0, winner, same_packet) and ok(confirm, winner, same_packet) and spec(confirm, winner) >= SPEC_FLOOR
+        d0, d1 = (r["differences"][f"{winner} minus {same_packet}"] for r in (v0, confirm))
+        reasons.append(f"winner {winner}; against {same_packet}: {d0['difference']:+.3f} ({d0['low']:+.3f} to {d0['high']:+.3f}) on the "
+                       f"selection set, {d1['difference']:+.3f} ({d1['low']:+.3f} to {d1['high']:+.3f}) on the confirmation set; "
+                       f"specificity {spec(confirm, winner):.3f} on the confirmation set: prompt {'adopted' if adopt else 'not adopted'}")  # fmt: skip
+    use = variant if adopt else None
+    with_b, without_b = arm_name("judge", None, use), arm_name("judge", block, use)
+    remove = all(ok(r, without_b, with_b) and spec(r, without_b) >= SPEC_FLOOR for r in (v0, confirm))
+    e0, e1 = (r["differences"][f"{without_b} minus {with_b}"] for r in (v0, confirm))
+    reasons.append(f"block {block} under the {'prompt ' + use if use else 'base prompt'}: {e0['difference']:+.3f} ({e0['low']:+.3f} to "
+                   f"{e0['high']:+.3f}) and {e1['difference']:+.3f} ({e1['low']:+.3f} to {e1['high']:+.3f}): "
+                   f"{'removed' if remove else 'kept'}")  # fmt: skip
+    return {"winner": winner, "prompt": use, "remove_block": block if remove else None, "default_arm": arm_name("judge", block if remove else None, use),
+            "spec_floor": SPEC_FLOOR, "reasons": reasons}  # fmt: skip

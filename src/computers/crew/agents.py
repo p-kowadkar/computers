@@ -9,7 +9,7 @@ type it names, into the prompt. Deterministic methods therefore live here, on th
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import BaseModel
@@ -26,7 +26,7 @@ from computers.crew.schemas import (
 )
 from computers.thresholds import THRESHOLDS
 
-__all__ = ["ROLES", "SPECS", "CannonCore", "HoffleitCore", "LeavittCore", "MethodSpec", "PayneCore", "claims_text"]
+__all__ = ["JUDGE_VARIANTS", "ROLES", "SPECS", "CannonCore", "HoffleitCore", "LeavittCore", "MethodSpec", "PayneCore", "claims_text", "judge_spec"]
 
 _COMMON = (
     "You work on the Harvard plate patrol (DASCH plates, 1880 to 1990). The event in front of you is a candidate and "
@@ -46,6 +46,29 @@ ROLES = {
     ),
     "hoffleit": "You are Hoffleit, the Archivist. You write plain-language summaries of case files for a general reader. " + _COMMON,
 }
+
+# Cannon's prompt variants for the judge-alone arm (record 0017). The base prompt above asks Cannon to weigh the Skeptic's
+# and the Advocate's claims, which the judge-alone arm does not have, and in Sprint 10 it called 81% of the cases
+# inconclusive, often because no arguments were made or because images were missing. v1 gives a rubric for each verdict;
+# v2 is v1 plus one passage on the evidence every packet lacks, so v2 minus v1 measures that passage alone.
+_CANNON_V1 = (
+    "You are Cannon, the Judge. You read the evidence table of a candidate event and give a verdict on what the plates show. "
+    "When there are no Skeptic or Advocate claims, the evidence table is the whole case, and their absence is not evidence "
+    "either way. Use real_event when the change is seen on several plates, its points agree with each other, no flagged "
+    "check in the known-issue checklist accounts for most of the event's points, and the comparison stars on the event's "
+    "plates, where there are any, do not shift with it. Use artifact when a named plate or processing cause explains the "
+    "change: a flagged check that accounts for most of the event's points, comparison stars that shift with it, or a seam "
+    "between plate series at the event's dates. Use inconclusive when the change rests on a single plate, or when the "
+    "evidence for the two readings is about equally strong. "
+)
+_MISSING = (
+    "Every packet lacks image evidence, modern photometry and precedents, for real and false events alike, and the case file "
+    "states this separately. Their absence is therefore never by itself a reason for inconclusive, and inconclusive is not a "
+    "safe default: a real change judged inconclusive is a miss. "
+)
+ROLES["cannon_v1"] = _CANNON_V1 + _COMMON
+ROLES["cannon_v2"] = _CANNON_V1 + _MISSING + _COMMON
+JUDGE_VARIANTS = ("v1", "v2")
 
 
 @dataclass(frozen=True)
@@ -101,6 +124,15 @@ SPECS: dict[str, MethodSpec] = {
         ), ("case_text",), Summary),
     )
 }
+
+
+def judge_spec(variant: str | None = None) -> MethodSpec:
+    """Cannon's `judge` method under one prompt variant: the same task, arguments and return type, another system text."""
+    if variant is None:
+        return SPECS["judge"]
+    if variant not in JUDGE_VARIANTS:
+        raise ValueError(f"judge variant must be one of {JUDGE_VARIANTS}, got {variant!r}")
+    return replace(SPECS["judge"], role=f"cannon_{variant}")
 
 
 def claims_text(claims: list[Claim]) -> str:

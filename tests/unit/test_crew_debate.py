@@ -94,16 +94,61 @@ def test_the_budget_never_cuts_blocks_1_4_7_and_9_and_a_v0_packet_still_loads():
 # ---------------------------------------------------------------------------- the prompts
 
 
+ALL_SPECS = [*A.SPECS.values(), *(A.judge_spec(v) for v in A.JUDGE_VARIANTS)]
+
+
 def test_every_prompt_says_candidate_packet_only_and_no_modern_data():
-    for spec in A.SPECS.values():
+    for spec in ALL_SPECS:
         s = spec.system
-        assert "candidate" in s and "Use only the packet" in s and "modern photometry and images are not available" in s, spec.name
+        assert "candidate" in s and "Use only the packet" in s and "modern photometry and images are not available" in s, spec.role
+
+
+def test_the_judge_variants_change_only_cannons_system_text_and_v2_is_v1_plus_one_passage():
+    base = A.judge_spec()
+    assert base is A.SPECS["judge"]
+    for v in A.JUDGE_VARIANTS:
+        s = A.judge_spec(v)
+        assert (s.name, s.task, s.args, s.returns) == (base.name, base.task, base.args, base.returns) and s.system != base.system
+    assert A.ROLES["cannon_v2"].replace(A._MISSING, "") == A.ROLES["cannon_v1"] and A._MISSING not in A.ROLES["cannon_v1"]
+    with pytest.raises(ValueError):
+        A.judge_spec("v9")
+    with pytest.raises(ValueError):
+        D.fallback_agents(None, judge_variant="v9")
+
+
+def test_a_judge_variant_reaches_the_model_on_both_bases_and_the_other_methods_keep_their_prompts(tmp_path):
+    for base in ("fallback", "nooa"):
+        t = Scripted()
+        g = gw(tmp_path / base, t)
+        if base == "fallback":
+            asyncio.run(D.run_debate(pk1(), D.fallback_agents(g, judge_variant="v2"), model_id=CFG.model, arm="judge", record_arguments=True))
+        else:
+            pytest.importorskip("nooa")
+            from computers.crew.base import nooa_client
+
+            async def go(url, gateway):
+                c = nooa_client(url)
+                try:
+                    agents = D.nooa_agents(c, gateway, judge_variant="v2")
+                    return await D.run_debate(pk1(), agents, model_id=CFG.model, arm="judge", record_arguments=True)
+                finally:
+                    await c.aclose()
+
+            with L.Shim(g) as shim:
+                asyncio.run(go(shim.base_url, g))
+        by_key = {c["key"]: json.dumps(c["payload"]["messages"]) for c in t.calls}
+        assert json.dumps(A.ROLES["cannon_v2"])[1:-1] in by_key["JudgeReply"], base
+        assert json.dumps(A.ROLES["cannon"])[1:-1] not in by_key["JudgeReply"], base
+        assert json.dumps(A.ROLES["maury"])[1:-1] in by_key["Argument/maury"], base
 
 
 def test_the_nooa_docstrings_are_the_specs_and_the_classes_hold_only_ellipsis_methods():
     pytest.importorskip("nooa")
     from computers.crew.nooa_agents import NOOA_CLASSES
 
+    for v in A.JUDGE_VARIANTS:  # each prompt variant is its own literal class, because NOOA reads the source
+        spec = A.judge_spec(v)
+        assert NOOA_CLASSES[spec.role].__doc__ == spec.system and NOOA_CLASSES[spec.role].judge.__doc__ == spec.task, v
     for name, spec in A.SPECS.items():
         cls = NOOA_CLASSES[spec.role]
         assert cls.__doc__ == spec.system, spec.role

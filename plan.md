@@ -72,6 +72,10 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-12-13 -- Cannon's judge prompt: two variants and block 2, rule fixed before the run
+
+Record `0017`. Two variants of Cannon's system text for the judge alone (v1, a rubric for each verdict; v2, v1 plus a passage saying that missing images are not by themselves a reason for inconclusive), each run with and without block 2. A confirmation set with 50 new planted signals (`data/gold/l3bench/v0-seed1/`). The rule that adopts a prompt or removes block 2 is written in the record and coded as `l3bench.decide`: each change must win on its own paired difference on both sets, at specificity 0.97 or more. Estimated cost about $0.56. Nothing is adopted until the owner's run; `crew run` is unchanged.
+
 ### 2026-12-13 -- Sprints 9 and 10 run live: the debate is cut from the verdict
 
 Records `0012`, `0013`. All live runs by the owner: $2.02 for Sprints 9 and 10 ($0.43 on 8 Dec, $1.59 on 13 Dec).

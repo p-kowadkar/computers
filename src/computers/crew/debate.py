@@ -55,25 +55,32 @@ class Agents:
                 r["method"] = name
 
 
-def fallback_agents(gateway: Any) -> Agents:
+def _spec(name: str, judge_variant: str | None) -> A.MethodSpec:
+    return A.judge_spec(judge_variant) if name == "judge" else A.SPECS[name]
+
+
+def fallback_agents(gateway: Any, judge_variant: str | None = None) -> Agents:
+    """`judge_variant` picks one of Cannon's prompt variants (`agents.JUDGE_VARIANTS`); None is the base prompt."""
     from computers.crew.base import FallbackAgent
 
+    A.judge_spec(judge_variant)  # an unknown variant fails here, before any call
     agent = FallbackAgent(gateway)
 
     async def call(name: str, **inputs: str) -> Any:
-        return await agent.call(A.SPECS[name], **inputs)
+        return await agent.call(_spec(name, judge_variant), **inputs)
 
     return Agents("fallback", call, gateway, lambda: agent.retries_used)
 
 
-def nooa_agents(client: Any, gateway: Any = None) -> Agents:
+def nooa_agents(client: Any, gateway: Any = None, judge_variant: str | None = None) -> Agents:
     """NOOA's own validation retries happen inside a method; the gateway counts each as a call."""
     from computers.crew.nooa_agents import NOOA_CLASSES
 
+    A.judge_spec(judge_variant)
     instances = {role: cls(llm=client) for role, cls in NOOA_CLASSES.items()}
 
     async def call(name: str, **inputs: str) -> Any:
-        return await getattr(instances[A.SPECS[name].role], name)(**inputs)
+        return await getattr(instances[_spec(name, judge_variant).role], name)(**inputs)
 
     return Agents("nooa", call, gateway)
 
