@@ -160,3 +160,45 @@ def test_case_files_build_from_a_debate_with_no_verdict():
                                "evidence_ids": []}, failure="maury: LLMError: x")  # fmt: skip
     case = C.build_case(res, base="fallback", reference=False, snapshot_digest="", model="m", provider="p")
     assert case.verdict is None and "no verdict" in case.headline and "No verdict." in C.to_markdown(case)
+
+
+# ------------------------------------------------------------------ the key check (S9 live runs)
+
+
+def test_a_keyless_run_is_refused_before_any_work_and_offline_is_allowed(monkeypatch, capsys, tmp_path):
+    from computers.cli import main
+
+    monkeypatch.delenv(L.KEY_VAR, raising=False)
+    for argv in (["crew", "run", "--base", "fallback", "--yes"], ["crew", "bench-run", "--yes"]):
+        assert main([*argv, "--data-dir", str(tmp_path)]) == 1
+        out = capsys.readouterr().out
+        assert "nothing was run" in out and "export OPENROUTER_API_KEY" in out and "--offline" in out
+    assert not (tmp_path / "reports").exists() and not (tmp_path / "gold").exists()  # no report or case file was written
+
+
+def test_crew_key_reports_visibility_and_what_openrouter_says_without_printing_the_key(monkeypatch, capsys):
+    from computers.cli import main
+
+    monkeypatch.delenv(L.KEY_VAR, raising=False)
+    assert main(["crew", "key"]) == 1 and "NOT visible" in capsys.readouterr().out
+    secret = "sk" + "-or-v1-PLANTED-0123456789abcdef"  # built at runtime for the secret scan
+    monkeypatch.setenv(L.KEY_VAR, secret)
+    monkeypatch.setattr(L, "key_info", lambda key: (200, {"data": {"label": "computers", "usage": 0.43, "limit": 5.0, "limit_remaining": 4.57}}))
+    assert main(["crew", "key"]) == 0
+    out = capsys.readouterr().out
+    assert "accepts it" in out and "'computers'" in out and "$4.57" in out and secret not in out and secret[6:] not in out
+    monkeypatch.setattr(L, "key_info", lambda key: (401, {"error": "bad"}))
+    assert main(["crew", "key"]) == 1 and "refused it (HTTP 401)" in capsys.readouterr().out
+
+
+def test_key_info_sends_the_key_only_in_the_authorization_header():
+    seen = []
+
+    class T:
+        def post(self, url, headers, payload, timeout):
+            seen.append((url, dict(headers), payload))
+            return 200, {"data": {"label": "x"}}
+
+    assert L.key_info("k-123", transport=T()) == (200, {"data": {"label": "x"}})
+    url, headers, payload = seen[0]
+    assert url == L.KEY_URL and headers == {"Authorization": "Bearer k-123"} and payload == {}

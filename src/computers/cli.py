@@ -314,6 +314,8 @@ def cmd_crew(args: argparse.Namespace) -> int:
     import os
     import time
 
+    if args.action == "key":
+        return _crew_key()
     if args.action == "run":
         return _crew_run(args)
     if args.action in ("bench-build", "bench-run"):
@@ -366,8 +368,52 @@ def cmd_crew(args: argparse.Namespace) -> int:
     return 0
 
 
-def _crew_bench(args: argparse.Namespace) -> int:
+def _key_or_offline(args: argparse.Namespace) -> bool:
+    """True when the run may start: the key is in this process's environment, or --offline asks for saved responses only."""
     import os
+
+    from computers.crew import llm as L
+
+    if os.environ.get(L.KEY_VAR) or getattr(args, "offline", False):
+        if not os.environ.get(L.KEY_VAR):
+            print(f"offline: {L.KEY_VAR} is not set, so only saved responses are used; any other call is recorded as refused")
+        return True
+    print(
+        f"crew: {L.KEY_VAR} is not set in this terminal, so no model call can be made, and nothing was run.\n"
+        f"  Check it with:  uv run --group crew computers crew key\n"
+        f"  Set it in this same terminal with:  export {L.KEY_VAR}='sk-or-...'  (export, not just an assignment)\n"
+        f"  Or add --offline to replay saved responses only."
+    )
+    return False
+
+
+def _crew_key() -> int:
+    """Whether this process sees the key, and whether OpenRouter accepts it. Never prints the key."""
+    import os
+
+    from computers.crew import llm as L
+
+    key = os.environ.get(L.KEY_VAR, "")
+    if not key:
+        print(f"{L.KEY_VAR}: NOT visible to this process.")
+        print(f"  In the terminal where you run the commands:  export {L.KEY_VAR}='sk-or-...'")
+        print("  Then run this check again in that same terminal. A line without `export` sets it for the shell only, not for uv.")
+        return 1
+    print(f"{L.KEY_VAR}: visible to this process ({len(key)} characters, starts with {key[:6]!r}).")
+    status, info = L.key_info(key)
+    if status == 200:
+        d = info.get("data", info) if isinstance(info, dict) else {}
+        print(f"OpenRouter accepts it. Label {d.get('label')!r}, used ${float(d.get('usage') or 0):.2f}, limit "
+              f"{'none' if d.get('limit') is None else '$' + format(float(d['limit']), '.2f')}, "
+              f"remaining {'n/a' if d.get('limit_remaining') is None else '$' + format(float(d['limit_remaining']), '.2f')}.")  # fmt: skip
+        if d.get("limit") is None:
+            print("  Consider setting a spend limit on this key in the OpenRouter dashboard.")
+        return 0
+    print(f"OpenRouter refused it (HTTP {status}). Check the key in the dashboard; it may be revoked or mistyped.")
+    return 1
+
+
+def _crew_bench(args: argparse.Namespace) -> int:
 
     from computers.crew import l3bench as B
     from computers.crew import llm as L
@@ -380,6 +426,8 @@ def _crew_bench(args: argparse.Namespace) -> int:
         B.save_cases(cases, path, seed=args.seed, per_family=args.per_family, snapshot_digest=SnapshotStore(data_dir).digest())
         print(f"wrote {len(cases)} cases to {path}")
         return 0
+    if not _key_or_offline(args):
+        return 1
     if not path.is_file():
         print(f"crew: {path} is missing; run `computers crew bench-build` first")
         return 1
@@ -391,8 +439,6 @@ def _crew_bench(args: argparse.Namespace) -> int:
     cache_dir = Path(args.cache_dir) if args.cache_dir else data_dir / "llm_cache"
     print(f"L3 benchmark on {args.base}: {len(cases)} cases, arms {arms}, blocks {blocks}; model {cfg.model} via {cfg.provider}; "
           f"estimated ${B.estimate_cost(len(cases), arms, blocks):.2f} before the cache, cap ${L.RunBudget().cap_usd:.2f}")  # fmt: skip
-    if not os.environ.get(L.KEY_VAR):
-        print(f"note: {L.KEY_VAR} is not set, so only cached responses can be used")
     if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
         print("not run")
         return 1
@@ -414,13 +460,14 @@ def _crew_bench(args: argparse.Namespace) -> int:
 
 
 def _crew_run(args: argparse.Namespace) -> int:
-    import os
 
     from computers.crew import fleming
     from computers.crew import llm as L
     from computers.crew import run as CR
     from computers.data.snapshot import SnapshotStore
 
+    if not _key_or_offline(args):
+        return 1
     data_dir = Path(args.data_dir)
     cfg = L.ModelConfig(args.model, args.provider, args.price_in, args.price_out, max_tokens=args.max_tokens,
                         reasoning={"enabled": False} if args.reasoning == "off" else None)  # fmt: skip
@@ -428,8 +475,6 @@ def _crew_run(args: argparse.Namespace) -> int:
     cands = fleming.select(data_dir, args.n)
     print(f"crew run on {args.base}: {len(cands)} candidates ({sum(c.reference for c in cands)} references), model {cfg.model} via "
           f"{cfg.provider}, cap ${L.RunBudget().cap_usd:.2f}, cache {cache_dir}")  # fmt: skip
-    if not os.environ.get(L.KEY_VAR):
-        print(f"note: {L.KEY_VAR} is not set, so only cached responses can be used; uncached calls will fail and be recorded")
     if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
         print("not run")
         return 1
@@ -658,7 +703,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ml.set_defaults(func=cmd_ml)
 
     p_crew = sub.add_parser("crew", help="the crew: spike (Maury only), run (the full debate on N candidates), compare (the two bases)")
-    p_crew.add_argument("action", choices=["spike", "run", "compare", "bench-build", "bench-run"])
+    p_crew.add_argument("action", choices=["key", "spike", "run", "compare", "bench-build", "bench-run"])
+    p_crew.add_argument("--offline", action="store_true", help="for `run` and `bench-run`: saved responses only, no key needed")
     p_crew.add_argument("--arms", default="judge,skeptic,full", help="for `bench-run`")
     p_crew.add_argument("--blocks", default="2,3,4,9", help="for `bench-run`: blocks removed one at a time from the judge arm")
     p_crew.add_argument("--per-family", type=int, default=10, help="for `bench-build`")

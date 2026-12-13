@@ -38,11 +38,13 @@ __all__ = [
     "RunBudget",
     "Shim",
     "cache_key",
+    "key_info",
 ]
 
 KEY_VAR = "OPENROUTER_API_KEY"
 _LOG_LOCK = threading.Lock()
 URL = "https://openrouter.ai/api/v1/chat/completions"
+KEY_URL = "https://openrouter.ai/api/v1/key"
 
 
 class LLMError(RuntimeError):
@@ -249,6 +251,22 @@ class Gateway:
                                 "model": self.cfg.model, "provider": self.cfg.provider, "created": round(time.time(), 3)})  # fmt: skip
         self._log(cache_key=key, hit=False, tokens_in=t_in, tokens_out=t_out, cost_usd=cost, cost_source=source, status="ok")
         return Completion(text, t_in, t_out, cost, key, False, self.cfg.model, self.cfg.provider)
+
+
+def key_info(key: str, transport: Transport | None = None) -> tuple[int, Any]:
+    """OpenRouter's description of a key (label, usage, limit), from its free `/key` endpoint. Never logs the key."""
+    import httpx
+
+    if transport is not None:
+        return transport.post(KEY_URL, {"Authorization": f"Bearer {key}"}, {}, 30.0)
+    try:
+        r = httpx.get(KEY_URL, headers={"Authorization": f"Bearer {key}"}, timeout=30.0)
+    except httpx.HTTPError as exc:
+        return 0, {"error": type(exc).__name__}
+    try:
+        return r.status_code, r.json()
+    except ValueError:
+        return r.status_code, {}
 
 
 # --------------------------------------------------------------------------- shim
