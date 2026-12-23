@@ -28,6 +28,31 @@ def _git_head_text(path: Path) -> str | None:
     return out.stdout if out.returncode == 0 else None
 
 
+def cmd_release(args: argparse.Namespace) -> int:
+    """Prepare the local release bundle, replay the L3 benchmark, or run the release checks."""
+    from computers import release as R
+
+    data_dir = Path(args.data_dir)
+    if args.action == "prepare":
+        r = R.prepare(data_dir)
+        print(f"prepared {r['path']}: {r['cache_entries']} cached responses, {r['cases']} cases, default {r['decision']}")
+        return 0
+    if args.action == "reproduce":
+        r = R.reproduce(data_dir)
+        if not r["reproduced"]:
+            print("release: the replay differs from the recorded numbers")
+            print("\n".join(r["problems"][:20]))
+            return 1
+        print(f"reproduced {r['arms']} with the decision {r['decision']['default_arm']}; "
+              f"${r['spent_usd']:.4f} spent from the cache; report {r['work_dir']}/reproduced.json")
+        return 0
+    ok = True
+    for argv in (["schema", "check"], ["thresholds", "check"], ["bench", "check"]):
+        rc = main(argv)
+        ok = ok and rc == 0
+    return 0 if ok else 1
+
+
 def cmd_schema(args: argparse.Namespace) -> int:
     from computers.data import schemas
 
@@ -340,6 +365,100 @@ def cmd_ml(args: argparse.Namespace) -> int:
         r = E.export_embeddings(data_dir, run_name=args.run_name)
         print(f"wrote {r['crops']} validation crops on {r['plates']} plates to {r['path']} "
               f"({r['dimensions']} features, {r['labels']})")
+        return 0
+    if args.action == "bakeoff":
+        from computers.crew import teacher_data as TD
+        from computers.ml.verdict_distill import student as S
+        from computers.ml.verdict_distill.dataset import load_examples
+
+        path = Path(args.examples) if args.examples else data_dir / "gold" / "teacher" / "v1" / "bakeoff-examples.jsonl"
+        if path.is_file():
+            examples = load_examples(path)
+        else:
+            examples = TD.l3_examples(data_dir, per_family=10, seed=0) + TD.l3_examples(data_dir, per_family=10, seed=1)
+            TD.write_examples(examples, path)
+        if args.limit:
+            examples = examples[: args.limit]
+        print(f"loading {args.model_repo} for {len(examples)} packets (a missing model is downloaded from Hugging Face)")
+        generate_text, tokenizer = S.make_mlx_generator(args.model_repo, adapter_path=args.adapter)
+        scored = [e for e in examples if e.split != "train"] if args.adapter else examples
+        if not scored:
+            scored = examples
+        print(f"scoring {len(scored)} packets ({'non-training only' if args.adapter else 'all'})")
+        report = S.evaluate(scored, generate_text, tokenizer=tokenizer, model=args.model_repo, say=print)
+        report["adapter"] = args.adapter
+        report["evaluation_split"] = "validation and test only" if args.adapter else "all packets"
+        report["packets_loaded"] = len(examples)
+        reports = []
+        for name in ("l3bench-judge-v0.json", "l3bench-judge-confirm.json"):
+            p = data_dir / "reports" / name
+            if p.is_file():
+                reports.append(json.loads(p.read_text()))
+        if reports:
+            teacher = S.parse_teacher_verdicts(*reports)
+            report["teacher_agreement"] = S.agreement_with_teacher(report, scored, teacher)
+            from computers.ml.verdict_distill.evaluate import evaluate_with_router
+
+            report["router"] = evaluate_with_router(scored, report, teacher)
+        out = Path(args.out) if args.out else data_dir / "reports" / "student-bakeoff.json"
+        S.save_report(report, out)
+        print(f"{report['model']}: schema valid {report['schema_valid_rate']:.3f}, verdict accuracy {report['verdict_accuracy']}, "
+              f"cause accuracy {report['cause_accuracy']}, citations {report['citation_valid_rate']:.3f}, "
+              f"{report['mean_latency_s']} s/case; teacher agreement {report.get('teacher_agreement')}; wrote {out}")
+        return 0
+    if args.action == "student-dry-run":
+        from computers.ml.verdict_distill import student_train as ST
+        from computers.ml.verdict_distill.dataset import load_examples
+
+        root = data_dir / "gold" / "teacher" / "v1"
+        examples = load_examples(Path(args.examples) if args.examples else root / "accepted.jsonl")
+        rows_path = Path(args.replies) if args.replies else root / "teacher.jsonl"
+        rows = [json.loads(line) for line in rows_path.read_text().splitlines() if line.strip()]
+        replies = {r["example_id"]: r["reply"] for r in rows if r.get("accepted") and r.get("reply")}
+        out = Path(args.out) if args.out else data_dir / "runs" / "student-v0"
+        counts = ST.write_lora_data(examples, replies, out / "data")
+        report = ST.run_lora_dry_run(args.model_repo, out / "data", out, iters=args.iters)
+        report["written"] = counts
+        (out / "run_report.json").write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps(report, indent=1))
+        return 0
+    if args.action == "direction-flip":
+        from computers.ml.direction.run import run_flip
+        from computers.ml.verdict_distill import student as S
+        from computers.ml.verdict_distill.dataset import load_examples
+
+        root = data_dir / "gold" / "teacher" / "v1"
+        examples = load_examples(Path(args.examples) if args.examples else root / "accepted.jsonl")
+        if args.limit:
+            examples = examples[: args.limit]
+        print(f"D2: {len(examples)} pairs, neutral against forceful advocate text, model {args.model_repo}")
+        generate_text, tokenizer = S.make_mlx_generator(args.model_repo)
+        report = run_flip(examples, generate_text, tokenizer=tokenizer, model=args.model_repo)
+        out = Path(args.out) if args.out else data_dir / "reports" / "direction-flip.json"
+        S.save_report(report, out)
+        print(f"flip rate {report['flip_rate']:.3f}; accuracy {report['accuracy']}; schema valid {report['schema_valid_rate']:.3f}; wrote {out}")
+        return 0
+    if args.action == "text-embed":
+        from computers.ml.text_embed import embed as TE
+        from computers.ml.text_embed import resolved as R
+        from computers.ml.text_embed import retrieval as TR
+
+        path = Path(args.resolved) if args.resolved else data_dir / "gold" / "resolved.jsonl"
+        try:
+            cases = R.load_resolved(path, minimum=args.min_cases)
+        except R.NotEnoughResolved as exc:
+            print(f"text-embed: {exc}")
+            return 1
+        texts = [TE.canonical_text(c) for c in cases]
+        model = TE.TfidfEmbedder().fit(texts)
+        vectors = model.encode(texts)
+        report = {"model": model.name, "cases": len(cases),
+                  "retrieval": TR.retrieval_report([c["candidate_id"] for c in cases], [c["human_cause"] for c in cases], vectors),
+                  "example_block8": TR.block8(texts[0], texts, cases, model, k=3, exclude_id=cases[0]["candidate_id"])}
+        out = Path(args.out) if args.out else data_dir / "reports" / "text-embed.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report, indent=1) + "\n")
+        print(json.dumps(report, indent=1))
         return 0
     if args.action == "teacher-data":
         from computers.crew import teacher_data as TD
@@ -858,7 +977,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_vsx.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
     p_vsx.set_defaults(func=cmd_vsx)
 
-    p_bench = sub.add_parser("bench", help="the Leavitt Set: build, check, freeze, run, l1, triggers, l2, tabby, --smoke")
+    p_rel = sub.add_parser("release", help="prepare the local release bundle, replay the L3 numbers, or run the release checks")
+    p_rel.add_argument("action", choices=["prepare", "reproduce", "check"])
+    p_rel.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
+    p_rel.set_defaults(func=cmd_release)
+    p_bench = sub.add_parser("bench", help="the Leavitt Set: build, check, freeze, run, l1, triggers, l2, tabby, history, --smoke")
     p_bench.add_argument("action", nargs="?", choices=["build", "check", "freeze", "run", "l1", "triggers", "l2", "tabby", "history"])
     p_bench.add_argument("--out", default="docs/bench-history.md", help="for `history`: the Markdown file to write")
     p_bench.add_argument("--reuse", action="store_true", help="for `l2`: reuse the saved dev pass")
@@ -893,7 +1016,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_site.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
     p_site.set_defaults(func=cmd_site)
     p_ml = sub.add_parser("ml", help="E1 lightcurve model: build the sequence dataset")
-    p_ml.add_argument("action", choices=["build", "train", "eval", "classifier-a", "embeddings", "teacher-data"])
+    p_ml.add_argument("action", choices=["build", "train", "eval", "classifier-a", "embeddings", "teacher-data", "bakeoff",
+                                            "student-dry-run", "direction-flip", "text-embed"])
     p_ml.add_argument("--encoder", default="convnext_tiny", help="for `classifier-a`: convnext_tiny (ImageNet weights) or tiny (tests)")
     p_ml.add_argument("--epochs", type=int, default=8, help="for `classifier-a`")
     p_ml.add_argument("--max-train", type=int, default=None, help="for `classifier-a`: cap on training crops")
@@ -902,6 +1026,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_ml.add_argument("--seed", type=int, default=0, help="for `teacher-data`")
     p_ml.add_argument("--patrol", type=int, default=0, help="for `teacher-data`: unknown-truth patrol packets")
     p_ml.add_argument("--examples", help="for `teacher-data`: output JSONL (default data/gold/teacher/v1/examples.jsonl)")
+    p_ml.add_argument("--model-repo", default="unsloth/gemma-4-E4B-it-UD-MLX-4bit", help="for `bakeoff` and `student-dry-run`")
+    p_ml.add_argument("--adapter", help="for `bakeoff`: a LoRA adapter directory to evaluate")
+    p_ml.add_argument("--resolved", help="for `text-embed`: JSONL of human-confirmed resolved cases")
+    p_ml.add_argument("--min-cases", type=int, default=200, help="for `text-embed`: the human-resolved gate")
+    p_ml.add_argument("--limit", type=int, default=0, help="for `bakeoff`: only the first N packets")
+    p_ml.add_argument("--replies", help="for `student-dry-run`: the teacher rows JSONL (default data/gold/teacher/v1/teacher.jsonl)")
+    p_ml.add_argument("--iters", type=int, default=20, help="for `student-dry-run`: LoRA iterations")
+    p_ml.add_argument("--out", help="for `bakeoff`, `student-dry-run` and `teacher-data`: output path")
     p_ml.add_argument("--config", help="for `train`: the run's config file")
     p_ml.add_argument("--resume", action="store_true", help="for `train`: continue from the last checkpoint")
     p_ml.add_argument("--run", help="for `eval`: a run directory")

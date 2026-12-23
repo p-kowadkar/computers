@@ -1,0 +1,13 @@
+# Tasks: S15 the real fine-tune, evaluation and confidence router
+- [x] 1. Student data and dry-run harness
+  - `student_train.py`, `computers ml student-dry-run`; tests for chat data and config.
+- [x] 2. Evaluation and confidence router
+  - `student.py`, `evaluate.py`, `router.py`, `computers ml bakeoff [--adapter]`; tests.
+- [x] 3. AWS entry and launcher
+  - `infra/aws/verdict/`, code bundle, request tests (no submission).
+- [x] 4. Local dry run on the smoke set
+  - Run `student-dry-run` on the accepted examples; record the example count and seconds.
+- [ ] 5. Full dataset, real run and gate (owner)
+  - Teacher choice and live pass, gold labels, AWS credentials and go; evaluate the adapter and router, write model and data cards.
+- [x] 6. Records
+  - `0022` for S15 and the plan row, with the measured table or an honest blocked status.

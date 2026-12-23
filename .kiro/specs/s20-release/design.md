@@ -1,0 +1,4 @@
+# Design: S20 release
+`release.prepare` reads `data/gold/l3bench/v0` and `v0-seed1`, copies the 0017 cache entries from the benchmark log, and writes `expected.json` with the arm metrics, paired differences and decision. `release.reproduce` copies that bundle to a temporary directory, runs `l3bench.run_bench` with the original model config, no key and no network, and compares the summary. Costs are not compared because cache hits cost zero.
+`release.check` calls the existing schema, threshold and benchmark checks. `scripts/reproduce.sh` runs `uv sync`, the test suite, the checks, prepare and reproduce.
+The bundle is under `data/gold/`, which is git-ignored, so no derived labelled packet is published. A fresh clone without that bundle is told to rebuild the cases and cache from the manifests and a live run; that is the remaining gap to a public one-command release.

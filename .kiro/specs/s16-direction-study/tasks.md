@@ -1,0 +1,13 @@
+# Tasks: S16 the D2 study
+- [x] 1. Contrast pairs and flip-rate harness
+  - `pairs.py`, `run.py`, `computers ml direction-flip`; tests with a fake generator.
+- [x] 2. Direction arithmetic and controls
+  - `study.py`, tests for projection, orthogonalisation, AUC, random and shuffled controls.
+- [x] 3. Activation hooks
+  - `hooks.py`, syntax and import tests (the torch runtime is optional).
+- [x] 4. Behavioural run
+  - Run `direction-flip` on the accepted packets with the local student; record the flip rate. If it is about zero, stop and write that down.
+- [x] 5. Direction and ablation (not pursued: the flip rate is 0.000, so the plan stops the study)
+  - Capture activations, choose layers on held-out pairs, ablate, compare random and shuffled controls and the boring fixes.
+- [x] 6. Record
+  - `0023` and the plan row, with the measured flip rate and the reason a direction was or was not pursued.

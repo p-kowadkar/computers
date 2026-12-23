@@ -23,6 +23,7 @@ __all__ = [
     "check_reply",
     "load_examples",
     "save_examples",
+    "shape_errors",
     "summarise",
 ]
 
@@ -80,42 +81,52 @@ def packet_ids(packet: dict[str, Any]) -> set[str]:
     return {str(e["id"]) for e in packet.get("evidence", [])}
 
 
-def check_reply(example: Example, reply: dict[str, Any] | None) -> FilterResult:
-    """Why a teacher reply may enter the dataset. Every rejection has a named reason."""
+def shape_errors(example: Example, reply: dict[str, Any] | None) -> list[str]:
+    """Schema, evidence and rationale problems, independent of the truth. Empty means a usable reply."""
     if not isinstance(reply, dict):
-        return FilterResult(False, "no_reply")
+        return ["no_reply"]
     verdict, cause = reply.get("verdict"), reply.get("cause")
     if verdict not in ("real_event", "artifact", "inconclusive"):
-        return FilterResult(False, f"bad_verdict: {verdict}")
+        return [f"bad_verdict: {verdict}"]
     if cause not in CAUSES:
-        return FilterResult(False, f"bad_cause: {cause}")
+        return [f"bad_cause: {cause}"]
     if verdict == "real_event" and cause not in REAL_CAUSES:
-        return FilterResult(False, "class_cause: real_event needs a real_* cause")
+        return ["class_cause: real_event needs a real_* cause"]
     if verdict == "artifact" and (cause in REAL_CAUSES or cause == "unknown"):
-        return FilterResult(False, "class_cause: artifact needs a named non-real cause")
+        return ["class_cause: artifact needs a named non-real cause"]
     if verdict == "inconclusive" and cause != "unknown":
-        return FilterResult(False, "class_cause: inconclusive takes unknown")
+        return ["class_cause: inconclusive takes unknown"]
+    ids = reply.get("evidence_ids")
+    if not isinstance(ids, list) or not ids:
+        return ["no_evidence_ids"]
+    unknown = [i for i in ids if i not in packet_ids(example.packet)]
+    if unknown:
+        return [f"unknown_evidence_ids: {','.join(map(str, unknown[:4]))}"]
+    rationale = str(reply.get("rationale", ""))
+    if len(rationale.split()) > 80:
+        return ["rationale_over_80_words"]
+    try:
+        confidence = float(reply.get("confidence"))
+    except (TypeError, ValueError):
+        return ["confidence_not_a_number"]
+    if not 0.0 <= confidence <= 1.0:
+        return ["confidence_out_of_range"]
+    return []
+
+
+def check_reply(example: Example, reply: dict[str, Any] | None) -> FilterResult:
+    """Why a teacher reply may enter the dataset. Every rejection has a named reason."""
+    problems = shape_errors(example, reply)
+    if problems:
+        return FilterResult(False, problems[0])
+    assert isinstance(reply, dict)  # shape_errors returned none
+    verdict, cause = reply.get("verdict"), reply.get("cause")
     if example.truth == "real" and verdict != "real_event":
         return FilterResult(False, f"truth: real but teacher said {verdict}")
     if example.truth == "artifact" and (verdict != "artifact" or (example.cause and cause != example.cause)):
         return FilterResult(False, f"truth: artifact {example.cause} but teacher said {verdict}/{cause}")
     if example.truth == "not_real" and verdict == "real_event":
         return FilterResult(False, "truth: not real but teacher said real_event")
-    ids = reply.get("evidence_ids")
-    if not isinstance(ids, list) or not ids:
-        return FilterResult(False, "no_evidence_ids")
-    unknown = [i for i in ids if i not in packet_ids(example.packet)]
-    if unknown:
-        return FilterResult(False, f"unknown_evidence_ids: {','.join(map(str, unknown[:4]))}")
-    rationale = str(reply.get("rationale", ""))
-    if len(rationale.split()) > 80:
-        return FilterResult(False, "rationale_over_80_words")
-    try:
-        confidence = float(reply.get("confidence"))
-    except (TypeError, ValueError):
-        return FilterResult(False, "confidence_not_a_number")
-    if not 0.0 <= confidence <= 1.0:
-        return FilterResult(False, "confidence_out_of_range")
     return FilterResult(True, "accepted")
 
 

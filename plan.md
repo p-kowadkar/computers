@@ -72,6 +72,10 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-12-23 -- S13 to S20: offline builds, a zero-shot student, and an honest release boundary
+
+Records `0020` to `0025`. The teacher pipeline, student bake-off, router, AWS entries, D2 harness and E3 harness are built. The zero-shot Gemma 4 E4B student scores 0.740 verdict accuracy with schema-valid and citation rates of 1.000 on 200 L3 case rows, and its confidence router reaches 0.833 on T CrB validation at $0.000444 per case. The 20-iteration smoke adapter is unusable and is not integrated. D2's forceful advocate changed 0 of 47 verdicts, so no direction was pursued. E3 stops at 0 human-resolved cases. The release replay reproduces every 0017 arm and the decision at $0 from a git-ignored local bundle. The remaining gates are the owner's gold labels, teacher and student choices, refreshed AWS credentials, 200 human checks and the DASCH public-data answer. Nothing public is claimed.
+
 ### 2026-12-23 -- Teacher dataset pipeline built offline; live pass waits on the key and a teacher
 
 Record `0020`; spec `.kiro/specs/s13-teacher-dataset/`. Examples, truth filters, tile splits, the teacher runner, the student chat format, a 200-row hand-check tool and the dataset card are built. An offline smoke replay of 60 examples accepted 47 at $0 and correctly refused to report an unmeasured teacher error. There are no artifact examples until the owner's gold labels exist, and no live teacher pass until the owner chooses a teacher (`0016`) and runs it. S14 can use the accepted file, but a real dataset is not claimed.
@@ -1204,17 +1208,17 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 | Sprint | Goal | Exit test |
 |---|---|---|
 | **S11** Review UI and cutout sets **[built 2026-11-27; 2,000 crops in the pool; your gold labels next]** | UI, weak-label collection, gold labelling | 1,500 gold crops labelled. Data card written. |
-| **S12** Classifier A **[Mac side built 2026-11-27; the gate waits for gold, the AWS job for your go]** | Probe, fine-tune, first AWS training job, integrate | Gate passed or failure documented. AWS resources torn down. |
+| **S12** Classifier A **[Mac side built 2026-11-27; the AWS entry and bundle are now written too; the gate waits for gold, the job for your go and refreshed credentials]** | Probe, fine-tune, first AWS training job, integrate | Gate passed or failure documented. AWS resources torn down. |
 
 ### Phase 5 -- The verdict model
 
 | Sprint | Goal | Exit test |
 |---|---|---|
 | **S13** Teacher dataset **[offline pipeline built 2026-12-23, see `0020`; live pass waits on the key and teacher choice, artifact class on your gold labels]** | Packets at scale, teacher pass, filters, 200 hand-checked | Dataset card with measured teacher error rate |
-| **S14** Student bake-off and dry run | Zero-shot comparison, MLX dry run | Student chosen. One clean local training loop. |
-| **S15** The real fine-tune | SageMaker run, evaluation, confidence router, integrate | Blended accuracy and cost table, student plus escalation |
-| **S16** D2 study | Rhetoric-sensitivity measured, direction found, ablation vs boring fixes | Write-up with controls |
-| **S17** E3 text embedders | Needs 200+ resolved cases; slides later if short | Block 8 kept or cut by the packet ablation |
+| **S14** Student bake-off and dry run **[zero-shot and loop smoke done 2026-12-23, see `0021`; the smoke adapter is unusable and no student is chosen]** | Zero-shot comparison, MLX dry run | Student chosen. One clean local training loop. |
+| **S15** The real fine-tune **[harness and AWS request prepared, not run, see `0022`]** | SageMaker run, evaluation, confidence router, integrate | Blended accuracy and cost table, student plus escalation |
+| **S16** D2 study **[done 2026-12-23: flip rate 0.000, so no direction was pursued, see `0023`]** | Rhetoric-sensitivity measured, direction found, ablation vs boring fixes | Write-up with controls |
+| **S17** E3 text embedders **[harness built, blocked on 200 human-resolved cases, see `0024`]** | Needs 200+ resolved cases; slides later if short | Block 8 kept or cut by the packet ablation |
 
 ### Phase 6 -- The Observatory
 
@@ -1222,7 +1226,7 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 |---|---|---|
 | **S18** Site v1 **[local build done 2026-12-23: 50 case pages, 50 comparators; public release gated on the DASCH terms answer, see `0018`]** | Case file pages, blink comparator | 20 real case files live |
 | **S19** Depth **[done 2026-12-23, see `0019`]** | Hall of fame, Methods page fed from bench history, history page, design pass | A stranger can find the false-alarm rate in two clicks |
-| **S20** Release | Model and data cards, Hugging Face releases if terms allow, write-up, repo polish | Fresh clone plus one command reproduces the benchmark numbers |
+| **S20** Release **[local replay passes, public release gated, see `0025`]** | Model and data cards, Hugging Face releases if terms allow, write-up, repo polish | Fresh clone plus one command reproduces the benchmark numbers |
 
 ### Stretch, unordered
 

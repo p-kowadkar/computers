@@ -41,4 +41,4 @@ def test_missing_reports_are_named_and_never_replaced(tmp_path):
     h = H.collect(tmp_path)
     assert h.rows == [] and set(h.missing) == set(H.DATES)
     text = H.render_markdown(h)
-    assert "not present" in text and "E1 was cut" in text and "not filled in" in text
+    assert "not present" in text and "E1 was cut" in text and "have not run" in text

@@ -26,9 +26,8 @@ Expected total under 2 US dollars. The budget alarm below is set to 5.
 6. **Watch** the CloudWatch log stream of the job.
 7. **Teardown checklist**: the job ends by itself (no endpoint is ever created); delete `train/` and `checkpoints/` from S3 after copying `output/model.tar.gz` back; delete the role when the sprint is done; keep the budget.
 
-## Not yet written
-
-The in-container entry script (`train_entry.py`, which runs `computers.ml.cutout_clf` with every stage unfrozen and checkpoints to `/opt/ml/checkpoints`) and the code bundle it ships in. They are small, and I write them when you give the go, so they match the training code as it stands then.
+## Entry script and bundle
+The code bundle (`bundle()` in `launch_classifier_a.py`) and the entry script (`classifier_train_entry.py`) are written. They are exercised by `tests/unit/test_aws_classifier.py`; the job itself has still never run.
 
 ## Files
 

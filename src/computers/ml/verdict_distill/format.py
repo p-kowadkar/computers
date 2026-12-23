@@ -16,9 +16,13 @@ __all__ = [
     "CANNON_SYSTEM",
     "JUDGE_TASK",
     "NO_ARGUMENTS",
+    "STUDENT_JSON_INSTRUCTION",
     "chat_messages",
+    "custom_judge_prompt",
+    "disable_thinking",
     "judge_inputs",
     "length_summary",
+    "render_inference_prompt",
     "render_training_example",
     "token_lengths",
 ]
@@ -45,6 +49,11 @@ JUDGE_TASK = (
     "Give a confidence from 0 to 1, the evidence ids you rely on, and a rationale of at most 80 words."
 )
 NO_ARGUMENTS = "(no arguments were made in this arm)"
+STUDENT_JSON_INSTRUCTION = (
+    "\n\nReturn only one JSON object, with no markdown and no text before or after it. The keys are verdict, cause, "
+    "confidence, evidence_ids and rationale. Example shape: "
+    '{"verdict":"real_event","cause":"real_dip","confidence":0.7,"evidence_ids":["E-004"],"rationale":"Two plates agree."}'
+)
 
 
 def judge_inputs(example: Example) -> dict[str, str]:
@@ -60,14 +69,26 @@ def judge_inputs(example: Example) -> dict[str, str]:
     }
 
 
+def _user(inputs: dict[str, str]) -> str:
+    return JUDGE_TASK + STUDENT_JSON_INSTRUCTION + "\n\n## Input parameters:\n" + "\n".join(f"{k} = {v!r}" for k, v in inputs.items())
+
+
 def chat_messages(example: Example, reply: dict[str, Any]) -> list[dict[str, str]]:
     """System, user, assistant. The assistant's first line is the verdict JSON; the rationale follows it."""
     inputs = judge_inputs(example)
-    user = JUDGE_TASK + "\n\n## Input parameters:\n" + "\n".join(f"{k} = {v!r}" for k, v in inputs.items())
+    user = _user(inputs)
     body = {k: v for k, v in reply.items() if k != "rationale"}
     assistant = json.dumps(body, sort_keys=True, separators=(",", ":")) + "\n" + str(reply.get("rationale", ""))
     return [{"role": "system", "content": CANNON_SYSTEM}, {"role": "user", "content": user},
             {"role": "assistant", "content": assistant}]
+
+
+def custom_judge_prompt(example: Example, inputs: dict[str, str], tokenizer: Any = None) -> str:
+    """A judge prompt with supplied inputs, for D2's neutral and forceful advocate texts."""
+    messages = [{"role": "system", "content": CANNON_SYSTEM}, {"role": "user", "content": _user(inputs)}]
+    if tokenizer is not None and hasattr(tokenizer, "apply_chat_template"):
+        return str(tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True))
+    return "\n".join(f"<|{m['role']}|>\n{m['content']}" for m in messages) + "\n<|assistant|>\n"
 
 
 def render_training_example(example: Example, reply: dict[str, Any], tokenizer: Any = None) -> str:
@@ -76,6 +97,24 @@ def render_training_example(example: Example, reply: dict[str, Any], tokenizer: 
     if tokenizer is not None and hasattr(tokenizer, "apply_chat_template"):
         return str(tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False))
     return "\n".join(f"<|{m['role']}|>\n{m['content']}" for m in messages) + "\n<|end|>"
+
+
+def render_inference_prompt(example: Example, tokenizer: Any = None) -> str:
+    """System and user with the assistant generation prompt, for a zero-shot student."""
+    messages = chat_messages(example, {"verdict": "inconclusive", "cause": "unknown", "confidence": 0.0, "evidence_ids": [], "rationale": ""})[:2]
+    if tokenizer is not None and hasattr(tokenizer, "apply_chat_template"):
+        return str(tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True))
+    return "\n".join(f"<|{m['role']}|>\n{m['content']}" for m in messages) + "\n<|assistant|>\n"
+
+
+def disable_thinking(tokenizer: Any) -> Any:
+    """Turn off a tokenizer's default thought channel when it has one (Gemma 4's MLX wrapper)."""
+    if getattr(tokenizer, "has_thinking", False):
+        tokenizer._think_start = None
+        tokenizer._think_end = None
+        tokenizer._think_start_tokens = []
+        tokenizer._think_end_tokens = []
+    return tokenizer
 
 
 def token_lengths(texts: list[str], tokenizer: Any = None) -> list[int]:

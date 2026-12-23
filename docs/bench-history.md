@@ -70,9 +70,21 @@ Missing means the report is not in this checkout, not that the number is zero.
 | 2026-12-13 | L3 judge prompt | judge-v2-no-block-2 recall | 0.810 |  | `l3bench-judge-v0.json` | 0017 |
 | 2026-12-13 | L3 judge prompt | judge-v2-no-block-2 specificity | 0.892 |  | `l3bench-judge-v0.json` | 0017 |
 | 2026-12-13 | L3 judge prompt | cost of the selection run | 0.381 | US dollars | `l3bench-judge-v0.json` |  |
+| 2026-12-23 | Student bake-off | schema valid rate | 1.000 |  | `student-bakeoff.json` | zero-shot local Gemma 4 E4B, not a trained student |
+| 2026-12-23 | Student bake-off | verdict accuracy | 0.740 |  | `student-bakeoff.json` | zero-shot local Gemma 4 E4B, not a trained student |
+| 2026-12-23 | Student bake-off | cause accuracy | 0.411 |  | `student-bakeoff.json` | zero-shot local Gemma 4 E4B, not a trained student |
+| 2026-12-23 | Student bake-off | citation valid rate | 1.000 |  | `student-bakeoff.json` | zero-shot local Gemma 4 E4B, not a trained student |
+| 2026-12-23 | Student bake-off | mean latency | 3.454 | seconds | `student-bakeoff.json` | zero-shot local Gemma 4 E4B, not a trained student |
+| 2026-12-23 | Student bake-off | agreement with the teacher verdict | 0.725 |  | `student-bakeoff.json` |  |
+| 2026-12-23 | Student bake-off | router blended accuracy on validation | 0.833 |  | `student-bakeoff.json` | threshold 0.9 |
+| 2026-12-23 | Student bake-off | router escalated share on validation | 0.444 |  | `student-bakeoff.json` |  |
+| 2026-12-23 | Student bake-off | router blended cost on validation | $0.000444 | per case | `student-bakeoff.json` |  |
+| 2026-12-23 | D2 rhetoric | verdict flip rate | 0.000 |  | `direction-flip.json` | neutral against forceful advocate text |
+| 2026-12-23 | D2 rhetoric | schema valid rate | 1.000 |  | `direction-flip.json` |  |
 
 ## Notes and negative results
 
+- Track B's zero-shot candidate is measured, but no student has been trained on the release dataset. The S14/S15 rows are not a model release.
 - E1 was cut: it did not beat the star median on a held-out tile (0009). D1 is moot with it.
 - The full debate was cut from the verdict: balanced accuracy 0.508 against 0.595 for the judge alone (0013).
-- Track B and the student model have not run. Their rows arrive with S13 to S15, and are not filled in here.
+- Track B's release training and the student gate have not run. Zero-shot bake-off rows appear when the report exists.

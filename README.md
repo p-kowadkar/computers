@@ -8,7 +8,7 @@ The full design is in [`plan.md`](plan.md).
 
 ## Status
 
-Built through S12, with the local Observatory (S18/S19) added while the model track waits on gold labels and external accounts. Sprints 9 and 10 ran live: the debate is cut from the verdict (`0013`), and Cannon's v1 prompt with block 2 removed is the patrol default (`0017`). S13 to S17 wait on the teacher and student choices, gold labels and AWS; S11's gold labels are the next human task. See the roadmap in section 13 of the plan.
+Built through S12, with the local Observatory (S18/S19) and the offline parts of S13 to S17. Sprints 9 and 10 ran live: the debate is cut from the verdict (`0013`), and Cannon's v1 prompt with block 2 removed is the patrol default (`0017`). A zero-shot local student is measured (`0021`), D2 found no rhetorical flip (`0023`), and the release replay reproduces the L3 numbers (`0025`). The remaining gates are the owner's gold labels, the teacher and student choices, refreshed AWS credentials, 200 human checks and the DASCH public-data answer. See the roadmap in section 13 of the plan.
 
 ## Setup
 
@@ -36,6 +36,7 @@ Every commit then runs the secret scan, ruff, `computers schema check`, `compute
 | `ml` | `uv sync --group ml` | PyTorch 2.15 | E1 training (`computers ml train`) |
 | `crew` | `uv sync --group crew` | NOOA 0.0.12, pydantic, httpx | the crew (`computers crew spike`) |
 | `mcp` | `uv sync --group mcp` | the MCP SDK 1.30 | the MCP servers |
+| `student` | `uv sync --group student` | MLX-LM 0.32.2 | the local student bake-off and LoRA dry run |
 
 `uv sync` with no group removes the optional packages again. The fast test suite runs without any of them, and tests that need one skip.
 
@@ -91,6 +92,14 @@ uv run computers cutouts card           # rebuild docs/data-cards/crops-v1.md wi
 
 Every label is appended to `data/gold/labels.jsonl` as you go, and undo appends a retraction, so stopping at any point loses nothing.
 
+## Release and reproducibility
+```bash
+uv run computers release check       # schema, thresholds and benchmark checks
+uv run computers release prepare     # copy the local L3 cases and cached replies to data/gold/release
+uv run computers release reproduce   # replay both L3 case sets with no key, and compare every metric
+./scripts/reproduce.sh               # install groups, tests, checks, prepare and reproduce
+```
+The replay reproduces the six judge arms and the decision `judge-v1-no-block-2` at $0. It uses a git-ignored local bundle, because derived labelled packets are not published before the DASCH terms answer. On a fresh clone, rebuild the cases and cache from the manifests and a live run first; see `docs/decisions/0025`.
 ## Secrets
 
 API keys come from environment variables only. Never commit them.

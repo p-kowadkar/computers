@@ -1,0 +1,13 @@
+# Tasks: S17 E3 text embeddings
+- [x] 1. Canonical text, chunks and baselines
+  - `embed.py`, tests for deterministic text and chunk bounds.
+- [x] 2. Retrieval metrics and block 8
+  - `retrieval.py`, tests for self-exclusion and metrics.
+- [x] 3. Human-resolved gate and CLI
+  - `resolved.py`, `computers ml text-embed`, tests that unconfirmed cases are refused.
+- [ ] 4. Real comparison (owner's resolved cases)
+  - Fit encoder-only and decoder embedders, record recall@3, nDCG, latency and memory, fine-tune if useful.
+- [ ] 5. Packet ablation (owner's run)
+  - Add block 8 to the judge packets, run the L3 benchmark, keep or cut block 8 by the paired difference.
+- [x] 6. Record
+  - `0024` and the plan row, with the gate result or the blocked status.

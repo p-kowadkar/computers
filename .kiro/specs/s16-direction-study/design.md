@@ -1,0 +1,4 @@
+# Design: S16 the D2 study
+`pairs.py` builds the contrast set with one shared evidence id and two wordings. `run.py` renders Cannon's judge prompt with the neutral or forceful `real_claims`, parses the local student's JSON, and computes the flip rate and accuracy by version. `study.py` is the arithmetic: unit difference of means, projection, removal, row orthogonalisation, AUC and the random/shuffled controls. `hooks.py` is the optional torch bridge for a runtime that exposes residual streams.
+The behavioural run needs no activation access and is the gate for going further. A direction is pursued only if the flip rate is above zero and a student runtime can capture activations. The MLX bake-off runtime has no activation hooks, so the current record stops after the behavioural measurement unless a PyTorch student is trained in S15.
+No LLM client is imported by `ml/direction`; generation is passed in as a callable.

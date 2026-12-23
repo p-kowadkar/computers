@@ -1,0 +1,13 @@
+# Tasks: S14 student bake-off and local dry run
+- [x] 1. Student runtime and zero-shot harness
+  - `student` group, `student.py`, `format.py`, `computers ml bakeoff`; tests with a fake generator.
+- [x] 2. Zero-shot run on 200 L3 case rows
+  - `data/reports/student-bakeoff.json`; schema, accuracy, cause, citations, latency, teacher agreement and the router.
+- [x] 3. LoRA data and dry-run harness
+  - `student_train.py`, `computers ml student-dry-run`; tests for data and config.
+- [x] 4. Run the dry run on the accepted smoke examples
+  - Record the example count, iterations and seconds. It is a loop test, not the plan's 500 examples.
+- [ ] 5. Full bake-off and student choice (owner)
+  - Verify the other candidate repos and licences, run on the full teacher dataset, choose at the gate.
+- [x] 6. Record
+  - `0021` and the plan row, with the zero-shot table and the dry-run result.

@@ -19,6 +19,8 @@ DATES = {
     "topology.json": "2026-11-27",
     "l3bench.json": "2026-12-13",
     "l3bench-judge-v0.json": "2026-12-13",
+    "student-bakeoff.json": "2026-12-23",
+    "direction-flip.json": "2026-12-23",
 }
 
 
@@ -111,9 +113,33 @@ def collect(data_dir: str | Path) -> History:
                 for metric in ("balanced_accuracy", "recall", "specificity"):
                     _add(h, "l3bench-judge-v0.json", "L3 judge prompt", f"{arm} {metric.replace('_', ' ')}", scores[metric], "", "0017")
         _add(h, "l3bench-judge-v0.json", "L3 judge prompt", "cost of the selection run", d.get("spent_usd", 0), "US dollars")
+    d = _load(data_dir, "student-bakeoff.json", h)
+    if d:
+        for metric, key in (("schema valid rate", "schema_valid_rate"), ("verdict accuracy", "verdict_accuracy"),
+                            ("cause accuracy", "cause_accuracy"), ("citation valid rate", "citation_valid_rate"),
+                            ("mean latency", "mean_latency_s")):
+            if key in d:
+                _add(h, "student-bakeoff.json", "Student bake-off", metric, d[key],
+                     "seconds" if key == "mean_latency_s" else "", "zero-shot local Gemma 4 E4B, not a trained student")
+        if d.get("teacher_agreement"):
+            _add(h, "student-bakeoff.json", "Student bake-off", "agreement with the teacher verdict",
+                 d["teacher_agreement"].get("same_verdict"), "", "")
+        if d.get("router", {}).get("calibrated"):
+            r = d["router"]
+            _add(h, "student-bakeoff.json", "Student bake-off", "router blended accuracy on validation",
+                 r["validation"]["accuracy"], "", f"threshold {r['router']['threshold']}")
+            _add(h, "student-bakeoff.json", "Student bake-off", "router escalated share on validation",
+                 r["validation"]["escalated_share"], "", "")
+            _add(h, "student-bakeoff.json", "Student bake-off", "router blended cost on validation",
+                 f"${r['validation']['cost_usd']:.6f}", "per case", "")
+    d = _load(data_dir, "direction-flip.json", h)
+    if d:
+        _add(h, "direction-flip.json", "D2 rhetoric", "verdict flip rate", d.get("flip_rate"), "", "neutral against forceful advocate text")
+        _add(h, "direction-flip.json", "D2 rhetoric", "schema valid rate", d.get("schema_valid_rate"), "", "")
+    h.notes.append("Track B's zero-shot candidate is measured, but no student has been trained on the release dataset. The S14/S15 rows are not a model release.")
     h.notes.append("E1 was cut: it did not beat the star median on a held-out tile (0009). D1 is moot with it.")
     h.notes.append("The full debate was cut from the verdict: balanced accuracy 0.508 against 0.595 for the judge alone (0013).")
-    h.notes.append("Track B and the student model have not run. Their rows arrive with S13 to S15, and are not filled in here.")
+    h.notes.append("Track B's release training and the student gate have not run. Zero-shot bake-off rows appear when the report exists.")
     return h
 
 
