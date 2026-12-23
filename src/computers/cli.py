@@ -180,6 +180,15 @@ def cmd_bench(args: argparse.Namespace) -> int:
             result = run.run_bench(data_dir, split="dev", smoke=True)
             print(f"wrote {run.write_result(data_dir, result, 'bench-smoke.json')}")
             return 0
+        if args.action == "history":
+            from computers.bench import history as H
+
+            h = H.collect(data_dir)
+            out = Path(args.out)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(H.render_markdown(h))
+            print(f"wrote {len(h.rows)} rows to {out}; missing reports: {', '.join(h.missing) or 'none'}")
+            return 0
         if args.action == "build":
             manifest = leavitt.build_set(data_dir)
             print(f"built Leavitt Set {manifest['version']} in {leavitt.set_dir(data_dir)}")
@@ -245,6 +254,41 @@ def cmd_l2(args: argparse.Namespace) -> int:
     return run_l2(Path(args.data_dir), tiles, meteor_policy=args.meteor_policy)
 
 
+def cmd_site(args: argparse.Namespace) -> int:
+    """Build or serve the static Observatory (Sprint 18). It never calls a model."""
+    from computers.observatory.site import build_site
+
+    out = Path(args.out)
+    if args.action == "serve":
+        import functools
+        import http.server
+
+        if not (out / "index.html").is_file():
+            print(f"site: {out} has no index.html; run `computers site build` first")
+            return 1
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(out))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler)
+        print(f"Observatory at http://127.0.0.1:{args.port}/ (Ctrl-C to stop)")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+        return 0
+    pull = bool(args.pull and not args.offline)
+    client = None
+    if pull:
+        from computers.data.dasch_client import DaschClient
+        from computers.data.snapshot import SnapshotStore
+
+        client = DaschClient(SnapshotStore(args.data_dir), concurrency=1, min_interval=0.9)
+    r = build_site(args.data_dir, out, base=args.base, pull=pull, client=client)
+    print(f"built {r.cases} case pages ({r.comparators} blink comparators) in {out}; "
+          f"{len(r.missing_images)} cases have image notes; manifest {out / 'manifest.json'}")
+    return 0
+
+
 def cmd_ml(args: argparse.Namespace) -> int:
     from computers.l1.candidates import TEST_TILES, check_test_tile_allowed
     from computers.ml import datacard, dataset, sequences
@@ -280,6 +324,16 @@ def cmd_ml(args: argparse.Namespace) -> int:
             return 1
         r = CA.run(data_dir, encoder=args.encoder, epochs=args.epochs, max_train=args.max_train)
         print(CA.format_report(r))
+        return 0
+    if args.action == "embeddings":
+        try:
+            from computers.ml.cutout_clf import embeddings as E
+        except ModuleNotFoundError as exc:
+            print(f"ml: {exc}. Install the group with `uv sync --group ml`.")
+            return 1
+        r = E.export_embeddings(data_dir, run_name=args.run_name)
+        print(f"wrote {r['crops']} validation crops on {r['plates']} plates to {r['path']} "
+              f"({r['dimensions']} features, {r['labels']})")
         return 0
     if args.action in ("train", "eval"):
         try:
@@ -689,7 +743,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_vsx.set_defaults(func=cmd_vsx)
 
     p_bench = sub.add_parser("bench", help="the Leavitt Set: build, check, freeze, run, l1, triggers, l2, tabby, --smoke")
-    p_bench.add_argument("action", nargs="?", choices=["build", "check", "freeze", "run", "l1", "triggers", "l2", "tabby"])
+    p_bench.add_argument("action", nargs="?", choices=["build", "check", "freeze", "run", "l1", "triggers", "l2", "tabby", "history"])
+    p_bench.add_argument("--out", default="docs/bench-history.md", help="for `history`: the Markdown file to write")
     p_bench.add_argument("--reuse", action="store_true", help="for `l2`: reuse the saved dev pass")
     p_bench.add_argument("--smoke", action="store_true", help="a 2-minute subset on the dev split")
     p_bench.add_argument("--split", choices=["dev", "test"], default="dev", help="for `run` (test needs a frozen set)")
@@ -712,11 +767,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_l2.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
     p_l2.set_defaults(func=cmd_l2)
 
+    p_site = sub.add_parser("site", help="the Observatory: a static site from the case files")
+    p_site.add_argument("action", choices=["build", "serve"])
+    p_site.add_argument("--base", choices=["nooa", "fallback"], default="nooa", help="which case-file set to publish")
+    p_site.add_argument("--pull", action="store_true", help="fetch missing event cutouts and modern images through the snapshot store")
+    p_site.add_argument("--offline", action="store_true", help="never use the network, even with --pull")
+    p_site.add_argument("--out", default="apps/observatory/dist", help="output directory (default: apps/observatory/dist)")
+    p_site.add_argument("--port", type=int, default=8766, help="for `serve`")
+    p_site.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
+    p_site.set_defaults(func=cmd_site)
     p_ml = sub.add_parser("ml", help="E1 lightcurve model: build the sequence dataset")
-    p_ml.add_argument("action", choices=["build", "train", "eval", "classifier-a"])
+    p_ml.add_argument("action", choices=["build", "train", "eval", "classifier-a", "embeddings"])
     p_ml.add_argument("--encoder", default="convnext_tiny", help="for `classifier-a`: convnext_tiny (ImageNet weights) or tiny (tests)")
     p_ml.add_argument("--epochs", type=int, default=8, help="for `classifier-a`")
     p_ml.add_argument("--max-train", type=int, default=None, help="for `classifier-a`: cap on training crops")
+    p_ml.add_argument("--run-name", default="classifier-a-v0", help="for `embeddings`: the trained run to export")
     p_ml.add_argument("--config", help="for `train`: the run's config file")
     p_ml.add_argument("--resume", action="store_true", help="for `train`: continue from the last checkpoint")
     p_ml.add_argument("--run", help="for `eval`: a run directory")

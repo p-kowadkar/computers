@@ -1,0 +1,13 @@
+# Tasks: S18 the Observatory, site v1
+- [x] 1. Charts and page models
+  - `charts.py` SVG; tests for reversed magnitude, event band, empty and non-detrended curves.
+- [x] 2. Snapshot-backed images
+  - DASCH event-plate cutout and CDS HiPS modern image, same centre and scale, cached; tests with a fake transport.
+- [x] 3. Static renderer and build
+  - Home, case pages, Methods, The Computers, Data and credits, manifest, CSS and blink script; tests for claims policy, counts and determinism.
+- [x] 4. CLI
+  - `computers site build [--base nooa] [--pull] [--offline] [--out DIR]` and `site serve [--port]`; tests.
+- [x] 5. Real local build
+  - Pull missing event cutouts and modern images through the snapshot store; build at least 20 case pages and 20 comparators; record the counts.
+- [x] 6. Checks, decision record and report
+  - Full suite, pre-commit, `0018`, plan S18 row and changelog, README site instructions. Report the deployment gate.

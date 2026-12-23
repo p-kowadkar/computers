@@ -21,6 +21,12 @@ Data
                    Do not publish derived datasets (cutouts, labelled sets) until the
                    terms are read and the DASCH list has been asked.
                    https://dasch.cfa.harvard.edu/citing/
+  CDS HiPS         Modern comparator images: CDS/P/PanSTARRS/DR1/color through
+                   https://alasky.cds.unistra.fr/hips-image-services/hips2fits .
+                   Pan-STARRS1 is operated by the Institute for Astronomy, University
+                   of Hawaii. Images are cached in the snapshot store, source `cds-hips`,
+                   and credited on every page. No licence is asserted here; verify the
+                   service terms before a public release.
 
 Models and weights
   Astromer         Licence not yet checked. Verify before use (Sprint 6).

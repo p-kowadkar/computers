@@ -8,7 +8,7 @@ The full design is in [`plan.md`](plan.md).
 
 ## Status
 
-Early development. Sprint 0 (data spike, see [`docs/decisions/0001-sprint0-findings.md`](docs/decisions/0001-sprint0-findings.md)) and the foundations of Sprint 1 (schemas, snapshot store, steering, hooks) are done. The DASCH client and the first tile pull come next. See the roadmap in section 13 of the plan.
+Built through S12, with the local Observatory (S18/S19) added while the model track waits on gold labels and external accounts. Sprints 9 and 10 ran live: the debate is cut from the verdict (`0013`), and Cannon's v1 prompt with block 2 removed is the patrol default (`0017`). S13 to S17 wait on the teacher and student choices, gold labels and AWS; S11's gold labels are the next human task. See the roadmap in section 13 of the plan.
 
 ## Setup
 
@@ -69,6 +69,16 @@ To use them in Kiro, add this to `.kiro/settings/mcp.json` (not done for you):
 }
 ```
 
+## The Observatory
+The public site is generated locally from the case files: 50 case pages, 50 blink comparators, the false-alarm rate, a hall of fame and the benchmark history. It is static and calls no model.
+```bash
+uv run computers bench history         # docs/bench-history.md from data/reports/
+uv run computers site build            # apps/observatory/dist, from cached data and images
+uv run computers site build --pull     # fetch missing event cutouts and modern images first
+uv run computers site serve            # http://127.0.0.1:8766/
+uv run --group ml computers ml embeddings   # classifier A features for the hall of fame (weak labels)
+```
+`dist/` is git-ignored. This is a local build, not a public release: the plan requires asking the DASCH list before publishing derived cutouts, and the site says so on its credits page.
 ## The review UI
 
 Local only, on 127.0.0.1. It shows one plate crop at a time, without DASCH's weak label, and takes a label by key: `r` real star, `n` nothing there, `d` dust, `s` scratch, `a` annotation, `b` blend, `e` edge, `f` emulsion flaw, `o` other, `space` skip, `z` undo. A second tab grades the crew's case-file verdicts.

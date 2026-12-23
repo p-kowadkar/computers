@@ -1,0 +1,11 @@
+# Tasks: S19 Observatory depth
+- [x] 1. Bench history
+  - `bench/history.py`, `computers bench history`, `docs/bench-history.md`; tests on synthetic reports.
+- [x] 2. Classifier A embeddings
+  - `ml/cutout_clf/embeddings.py`, `computers ml embeddings`; tests with the tiny encoder and a temporary run.
+- [x] 3. Hall of fame and embedding map
+  - `observatory/depth.py`, `hall.html`, weak-label map, tests for grouping, escaping and missing embeddings.
+- [x] 4. Methods, history page and design pass
+  - Methods from history, home false-alarm link, `history.html`, CSS/accessibility; tests for the link path and determinism.
+- [x] 5. Real build, record and checks
+  - Export embeddings, regenerate history, build the site; full suite and pre-commit; `0019`, plan S19 row and changelog.

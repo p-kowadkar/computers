@@ -1,0 +1,89 @@
+/* The Observatory: plates are negatives, so the page is pale glass and dark ink. */
+:root {
+  --paper: #e9e2d2;
+  --sheet: #f7f2e7;
+  --ink: #17212b;
+  --muted: #625c52;
+  --line: #b8ad97;
+  --accent: #7a3e12;
+  --event: #a44124;
+  --blue: #234f68;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto;
+  max-width: 1080px;
+  padding: 0 24px 48px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.55 Georgia, "Times New Roman", serif;
+}
+.site { border-bottom: 2px solid var(--ink); padding: 18px 0 12px; }
+.kicker { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 0 0 8px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+nav a { color: var(--ink); text-decoration: none; border-bottom: 1px solid transparent; }
+nav a:hover, nav a:focus, nav a[aria-current="page"] { border-bottom-color: var(--accent); color: var(--accent); }
+main { min-height: 70vh; }
+h1, h2, h3 { font-weight: 500; line-height: 1.18; }
+h1 { font-size: clamp(28px, 4.4vw, 44px); margin: 30px 0 14px; }
+h2 { font-size: 23px; margin: 32px 0 10px; border-bottom: 1px solid var(--line); padding-bottom: 5px; }
+.lede { font-size: 21px; max-width: 75ch; }
+.muted, .hint { color: var(--muted); }
+.warning { border-left: 4px solid var(--event); padding: 10px 14px; background: #efe4d4; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; }
+.tile, .person { background: var(--sheet); border: 1px solid var(--line); padding: 14px 18px; }
+.tile h2, .person h2 { border: 0; font-size: 19px; margin: 0 0 8px; }
+.tile ul { padding-left: 20px; }
+.lightcurve { display: block; width: 100%; height: auto; background: var(--sheet); border: 1px solid var(--line); }
+.lightcurve .plot { fill: var(--sheet); stroke: var(--line); }
+.lightcurve .grid { stroke: #d9cfbc; stroke-width: .6; }
+.lightcurve .event-band { fill: var(--event); opacity: .14; }
+.lightcurve .tick, .lightcurve .axis, .lightcurve .empty { fill: var(--muted); font: 11px Georgia, serif; }
+.lightcurve .panel-label { fill: var(--ink); font: 12px Georgia, serif; }
+.blink-controls { display: flex; gap: 8px; margin-bottom: 10px; }
+button { font: inherit; padding: 7px 18px; border: 1px solid var(--ink); background: var(--sheet); color: var(--ink); cursor: pointer; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.frames { max-width: 560px; }
+.frame { margin: 0; }
+.frame img { display: block; width: 100%; height: auto; border: 1px solid var(--ink); background: #111; }
+.frame.plate img { filter: invert(1) grayscale(1) contrast(1.08); image-rendering: pixelated; }
+.frame[hidden] { display: none; }
+figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; }
+.claims { padding-left: 22px; }
+.claims li { margin: 0 0 10px; }
+.ids { color: var(--accent); font-size: 14px; }
+del { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+thead th { background: #dfd6c3; }
+code { font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+details { margin: 14px 0; }
+summary { cursor: pointer; color: var(--accent); }
+.notes { color: var(--muted); }
+footer { border-top: 1px solid var(--line); margin-top: 44px; padding-top: 14px; color: var(--muted); font-size: 14px; }
+footer a { color: var(--accent); }
+@media (max-width: 640px) { body { padding: 0 14px 32px; } .lede { font-size: 18px; } }
+
+/* Sprint 19: depth pages, the embedding map and a print-friendly case file. */
+.false-alarm { border: 1px solid var(--line); background: var(--sheet); padding: 12px 16px; }
+.false-alarm a { color: var(--accent); font-weight: bold; text-decoration: none; }
+.false-alarm a:hover, .false-alarm a:focus-visible { text-decoration: underline; }
+.scroll { overflow-x: auto; }
+.scroll table { min-width: 720px; }
+.embedding-map { display: block; width: 100%; height: auto; background: var(--sheet); border: 1px solid var(--line); }
+.embedding-map .plot { fill: var(--sheet); stroke: var(--line); }
+.embedding-map .axis { fill: var(--muted); font: 11px Georgia, serif; }
+.person { margin: 0 0 14px; }
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}
+@media print {
+  body { background: white; color: black; max-width: none; padding: 0; font-size: 11pt; }
+  nav, .blink-controls, .script-only, footer { display: none; }
+  .site { border-bottom: 1px solid black; }
+  .lightcurve, .embedding-map { max-height: 45vh; }
+  .frame img { filter: none; }
+  a { color: black; text-decoration: none; }
+  details > * { display: block; }
+}

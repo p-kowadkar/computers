@@ -72,6 +72,10 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-12-23 -- Observatory site v1 and depth, built locally
+
+Records `0018`, `0019`; specs `.kiro/specs/s18-observatory-site/` and `s19-observatory-depth/`. The site is generated from the 50 real case files: 50 case pages with lightcurves and evidence, and 50 blink comparators against Pan-STARRS DR1, all cached in the snapshot. Methods and the history page are fed from 65 benchmark rows; the home page links straight to the false-alarm rate. The hall of fame shows six `emulsion_colour` candidates and classifier A's 742-crop weak-label embedding map, clearly not gold. The local exit tests pass. Public deployment remains gated on the DASCH derived-data question and a host. S13 to S17 still wait on the teacher and student choices, gold labels and AWS.
+
 ### 2026-12-13 -- Cannon prompt v1 and the removal of block 2 are adopted
 
 Record `0017`, decided after the owner's live runs (1,200 calls, $0.71). Under the rule fixed in `805b55f`, v1 is Cannon's default prompt and block 2 (the century summary) is left out of the patrol packet. On the 100-case selection set, balanced accuracy goes from 0.595 (base prompt, full packet) to 0.836 (v1, no block 2); on the confirmation set with 50 new planted signals, 0.563 to 0.828. Specificity is 0.973 on both. v2 scores higher (0.840, 0.851) but calls 3 or 4 of 37 not-real cases real, below the 0.97 floor, so it is not adopted. `--judge-variant base` and `--full-packet` restore the old setup. The limit is unchanged: the not-real group has no hand-labelled plate defect, and one constant-star false trigger is called real.
@@ -1212,8 +1216,8 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 
 | Sprint | Goal | Exit test |
 |---|---|---|
-| **S18** Site v1 | Case file pages, blink comparator | 20 real case files live |
-| **S19** Depth | Hall of fame, Methods page fed from bench history, history page, design pass | A stranger can find the false-alarm rate in two clicks |
+| **S18** Site v1 **[local build done 2026-12-23: 50 case pages, 50 comparators; public release gated on the DASCH terms answer, see `0018`]** | Case file pages, blink comparator | 20 real case files live |
+| **S19** Depth **[done 2026-12-23, see `0019`]** | Hall of fame, Methods page fed from bench history, history page, design pass | A stranger can find the false-alarm rate in two clicks |
 | **S20** Release | Model and data cards, Hugging Face releases if terms allow, write-up, repo polish | Fresh clone plus one command reproduces the benchmark numbers |
 
 ### Stretch, unordered

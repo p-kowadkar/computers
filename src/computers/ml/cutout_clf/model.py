@@ -42,8 +42,11 @@ def augment(images: Tensor, gen: torch.Generator) -> Tensor:
     return x + 0.01 * torch.randn(x.shape, generator=gen)
 
 
-def make_encoder(name: str = "convnext_tiny") -> tuple[nn.Module, int, Callable[[nn.Module], list[nn.Parameter]]]:
-    """(encoder that maps (n, 3, 128, 128) to (n, d), d, a function that returns the last stage's parameters)."""
+def make_encoder(name: str = "convnext_tiny", *, pretrained: bool = True) -> tuple[nn.Module, int, Callable[[nn.Module], list[nn.Parameter]]]:
+    """(encoder that maps (n, 3, 128, 128) to (n, d), d, a function that returns the last stage's parameters).
+
+    `pretrained=False` builds the architecture only, for loading a checkpoint that already holds every weight.
+    """
     if name == "tiny":
         enc = nn.Sequential(nn.Conv2d(3, 8, 3, stride=2, padding=1), nn.ReLU(), nn.Conv2d(8, 16, 3, stride=2, padding=1), nn.ReLU(),
                             nn.AdaptiveAvgPool2d(1), nn.Flatten())  # fmt: skip
@@ -51,7 +54,8 @@ def make_encoder(name: str = "convnext_tiny") -> tuple[nn.Module, int, Callable[
     if name == "convnext_tiny":
         from torchvision.models import ConvNeXt_Tiny_Weights, convnext_tiny
 
-        net = convnext_tiny(weights=ConvNeXt_Tiny_Weights.IMAGENET1K_V1)
+        weights = ConvNeXt_Tiny_Weights.IMAGENET1K_V1 if pretrained else None
+        net = convnext_tiny(weights=weights)
         enc = nn.Sequential(net.features, net.avgpool, net.classifier[0], nn.Flatten())  # torchvision's order: pool, LayerNorm2d, flatten
         return enc, 768, lambda m: list(m[0][-1].parameters())
     raise ValueError(f"unknown encoder {name!r}")
