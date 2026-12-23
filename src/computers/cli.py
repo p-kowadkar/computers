@@ -493,14 +493,17 @@ def _crew_run(args: argparse.Namespace) -> int:
                         reasoning={"enabled": False} if args.reasoning == "off" else None)  # fmt: skip
     cache_dir = Path(args.cache_dir) if args.cache_dir else data_dir / "llm_cache"
     cands = fleming.select(data_dir, args.n)
-    print(f"crew run on {args.base}, arm {args.arm}: {len(cands)} candidates ({sum(c.reference for c in cands)} references), model {cfg.model} via "
-          f"{cfg.provider}, cap ${L.RunBudget().cap_usd:.2f}, cache {cache_dir}")  # fmt: skip
+    print(f"crew run on {args.base}, arm {args.arm}, Cannon prompt {args.judge_variant}, packet blocks removed "
+          f"{() if args.full_packet else CR.DROP_BLOCKS_DEFAULT}: {len(cands)} candidates ({sum(c.reference for c in cands)} references), "
+          f"model {cfg.model} via {cfg.provider}, cap ${L.RunBudget().cap_usd:.2f}, cache {cache_dir}")  # fmt: skip
     if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
         print("not run")
         return 1
     r = CR.run_crew(cands, base=args.base, cfg=cfg, out_dir=data_dir / "gold" / "case_files", cache_dir=cache_dir,
                     log_path=data_dir / "llm_log" / f"crew-{args.base}.jsonl", snapshot_digest=SnapshotStore(data_dir).digest(),
-                    concurrency=args.concurrency, review_queue=data_dir / "gold" / "review_queue.jsonl", arm=args.arm)  # fmt: skip
+                    concurrency=args.concurrency, review_queue=data_dir / "gold" / "review_queue.jsonl", arm=args.arm,
+                    judge_variant=None if args.judge_variant == "base" else args.judge_variant,
+                    drop_blocks=() if args.full_packet else CR.DROP_BLOCKS_DEFAULT)  # fmt: skip
     rep = data_dir / "reports"
     rep.mkdir(parents=True, exist_ok=True)
     (rep / f"crew-run-{args.base}.json").write_text(json.dumps(r, indent=1) + "\n")
@@ -737,6 +740,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_crew.add_argument("--base", choices=["nooa", "fallback"], default="nooa", help="for `run`")
     p_crew.add_argument("--arm", choices=["judge", "skeptic", "full"], default="judge",
                         help="for `run`: judge (default since Sprint 10: Cannon decides alone; Maury and Payne argue for the case file only), skeptic, or the full debate")
+    p_crew.add_argument("--judge-variant", choices=["base", "v1", "v2"], default="v1",
+                        help="for `run`: Cannon's prompt; v1 is the default since record 0017, base is the Sprint 9 prompt")
+    p_crew.add_argument("--full-packet", action="store_true",
+                        help="for `run`: keep block 2 (the century summary) in the packet; the default removes it (record 0017)")
     p_crew.add_argument("--concurrency", type=int, default=4, help="for `run`: candidates judged at once")
     p_crew.add_argument("--model", default="anthropic/claude-haiku-5.5")
     p_crew.add_argument("--provider", default="anthropic", help="the OpenRouter provider tag to pin")

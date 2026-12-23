@@ -72,6 +72,10 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-12-13 -- Cannon prompt v1 and the removal of block 2 are adopted
+
+Record `0017`, decided after the owner's live runs (1,200 calls, $0.71). Under the rule fixed in `805b55f`, v1 is Cannon's default prompt and block 2 (the century summary) is left out of the patrol packet. On the 100-case selection set, balanced accuracy goes from 0.595 (base prompt, full packet) to 0.836 (v1, no block 2); on the confirmation set with 50 new planted signals, 0.563 to 0.828. Specificity is 0.973 on both. v2 scores higher (0.840, 0.851) but calls 3 or 4 of 37 not-real cases real, below the 0.97 floor, so it is not adopted. `--judge-variant base` and `--full-packet` restore the old setup. The limit is unchanged: the not-real group has no hand-labelled plate defect, and one constant-star false trigger is called real.
+
 ### 2026-12-13 -- Cannon's judge prompt: two variants and block 2, rule fixed before the run
 
 Record `0017`. Two variants of Cannon's system text for the judge alone (v1, a rubric for each verdict; v2, v1 plus a passage saying that missing images are not by themselves a reason for inconclusive), each run with and without block 2. A confirmation set with 50 new planted signals (`data/gold/l3bench/v0-seed1/`). The rule that adopts a prompt or removes block 2 is written in the record and coded as `l3bench.decide`: each change must win on its own paired difference on both sets, at specificity 0.97 or more. Estimated cost about $0.56. Nothing is adopted until the owner's run; `crew run` is unchanged.
@@ -679,7 +683,7 @@ class Maury(Agent, llm=crew_llm):
 
 Verdict classes: `real_event`, `artifact`, `inconclusive`. Each carries a cause code, a confidence, the evidence ids relied on, and a rationale under 80 words. `inconclusive` with a high L2 score goes to the human review queue.
 
-**The debate has to justify itself.** Ablation in the benchmark: judge alone, judge plus Skeptic only, full debate. If the full debate doesn't change verdicts for the better, it gets cut and the write-up says so. **[rev 2026-12-13]** Measured in Sprint 10 (`0013`): the full debate is worse than the judge alone (balanced accuracy -0.087, interval -0.135 to -0.040), so it is cut from the verdict. Maury and Payne still write the arguments for the case file, after the verdict, so every case file keeps the argument against.
+**The debate has to justify itself.** Ablation in the benchmark: judge alone, judge plus Skeptic only, full debate. If the full debate doesn't change verdicts for the better, it gets cut and the write-up says so. **[rev 2026-12-13]** Measured in Sprint 10 (`0013`): the full debate is worse than the judge alone (balanced accuracy -0.087, interval -0.135 to -0.040), so it is cut from the verdict. Maury and Payne still write the arguments for the case file, after the verdict, so every case file keeps the argument against. Cannon's default prompt is v1 and its packet has no block 2 (`0017`): together they score 0.836 and 0.828 balanced accuracy on the two 100-case sets, specificity 0.973, against 0.595 and 0.563 for the original judge-alone setup.
 
 ### 8.4 Context engineering
 
@@ -688,7 +692,7 @@ The context packet is the product of this section. One packet per candidate, bui
 | # | Block | Contents |
 |---|---|---|
 | 1 | Identity | Catalog ids, position, brightness, tile |
-| 2 | Century summary | Per decade: median, count, scatter. Per-series zero-points. |
+| 2 | Century summary | Per decade: median, count, scatter. Per-series zero-points. **Removed from the patrol packet by default after `0017`** (it lowered balanced accuracy under the v1 judge on both case sets); still built for the block ablation. |
 | 3 | The event | Each point involved: date, plate, series, magnitude, limiting magnitude, flags |
 | 4 | Neighbours | How the comparison ensemble behaved on the same plates |
 | 5 | Image evidence | Classifier A scores, shape metrics against plate medians |
@@ -1185,7 +1189,7 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 |---|---|---|
 | **S8** NOOA spike and MCP **[built and run live 2026-11-27; see the changelog]** | One agent (Maury) end to end. Gateway confirmed. Trace viewer up. Both MCP servers with cache. Container. | 10 of 10 packets return a schema-valid argument, on NOOA and on the fallback base class |
 | **S9** Packets and full crew **[built and run live 2026-12-13; 50 of 50 on both bases]** | Packet builder, all six agents, debate loop, claim validator | 50 candidates judged end to end with case files |
-| **S10** Crew evaluation **[done 2026-12-13: the debate is cut from the verdict, see `0013`]** | L3 benchmark v0, debate ablation, packet-block ablation | Decision on whether the debate stays, with numbers |
+| **S10** Crew evaluation **[done 2026-12-13: the debate is cut from the verdict, see `0013`; Cannon prompt v1 and no block 2 adopted, see `0017`]** | L3 benchmark v0, debate ablation, packet-block ablation | Decision on whether the debate stays, with numbers |
 
 ### Phase 4 -- Labels and classifier A
 

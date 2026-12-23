@@ -9,6 +9,7 @@ pytest.importorskip("httpx")
 from crew_fakes import Scripted, arg
 from test_crew_debate import CFG, pk1
 
+from computers.crew import agents as A
 from computers.crew import casefile as C
 from computers.crew import llm as L
 from computers.crew import run as R
@@ -33,6 +34,21 @@ def run(tmp_path, base="fallback", t=None, **kw):
 
 def load(tmp_path, base, cid):
     return CaseFile.model_validate_json((tmp_path / "cases" / base / f"{cid}.json").read_text()), (tmp_path / "cases" / base / f"{cid}.md").read_text()
+
+
+def test_the_patrol_default_is_cannon_v1_without_block_2_and_the_base_prompt_and_full_packet_are_one_option_away(tmp_path):
+    rep, t = run(tmp_path)
+    assert rep["arm"] == "judge" and rep["judge_variant"] == "v1" and rep["packet_blocks_removed"] == [2]
+    case, _ = load(tmp_path, "fallback", "cand0")
+    assert 2 not in {e.block for e in case.evidence} and "block 2 removed" in case.provenance["packet_cuts"][-1]
+    systems = {c["key"]: json.dumps(c["payload"]["messages"]) for c in t.calls}
+    assert json.dumps(A.ROLES["cannon_v1"])[1:-1] in systems["JudgeReply"]
+    assert all(json.dumps(A.ROLES[k])[1:-1] not in systems["JudgeReply"] for k in ("cannon", "cannon_v2"))
+    assert "Block 2: CENTURY SUMMARY" not in systems["Argument/maury"] and "Block 2: CENTURY SUMMARY" not in systems["Argument/payne"]
+    old, t2 = run(tmp_path / "old", judge_variant=None, drop_blocks=())
+    assert old["judge_variant"] is None and old["packet_blocks_removed"] == []
+    assert "Block 2: CENTURY SUMMARY" in json.dumps(t2.calls[0]["payload"]["messages"])
+    assert json.dumps(A.ROLES["cannon"])[1:-1] in json.dumps([c["payload"]["messages"] for c in t2.calls if c["key"] == "JudgeReply"])
 
 
 def test_every_candidate_gets_a_json_and_a_markdown_case_file_with_every_section(tmp_path):

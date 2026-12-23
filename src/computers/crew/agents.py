@@ -26,7 +26,7 @@ from computers.crew.schemas import (
 )
 from computers.thresholds import THRESHOLDS
 
-__all__ = ["JUDGE_VARIANTS", "ROLES", "SPECS", "CannonCore", "HoffleitCore", "LeavittCore", "MethodSpec", "PayneCore", "claims_text", "judge_spec"]
+__all__ = ["DEFAULT_JUDGE_DROP_BLOCKS", "DEFAULT_JUDGE_VARIANT", "JUDGE_VARIANTS", "ROLES", "SPECS", "CannonCore", "HoffleitCore", "LeavittCore", "MethodSpec", "PayneCore", "claims_text", "judge_spec"]
 
 _COMMON = (
     "You work on the Harvard plate patrol (DASCH plates, 1880 to 1990). The event in front of you is a candidate and "
@@ -69,6 +69,10 @@ _MISSING = (
 ROLES["cannon_v1"] = _CANNON_V1 + _COMMON
 ROLES["cannon_v2"] = _CANNON_V1 + _MISSING + _COMMON
 JUDGE_VARIANTS = ("v1", "v2")
+
+# The default judge after record 0017: prompt v1 and no block 2 (the century summary), which won on both case sets.
+DEFAULT_JUDGE_VARIANT = "v1"
+DEFAULT_JUDGE_DROP_BLOCKS = (2,)
 
 
 @dataclass(frozen=True)

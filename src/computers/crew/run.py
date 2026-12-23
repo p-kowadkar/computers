@@ -14,9 +14,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from computers.crew import agents as A
 from computers.crew import llm as L
 from computers.crew.casefile import append_review_queue, build_case, write_case
-from computers.crew.debate import fallback_agents, nooa_agents, run_debate
+from computers.crew.debate import drop_block, fallback_agents, nooa_agents, run_debate
 from computers.crew.fleming import Candidate
 from computers.crew.schemas import CaseFile
 from computers.crew.validate import Checks
@@ -27,19 +28,32 @@ NOTE = "This report measures form, cost and reproducibility. It does not measure
 
 
 ARM_DEFAULT = "judge"  # Sprint 10: the full debate and the Skeptic arm both scored worse than the judge alone (record 0013)
+JUDGE_VARIANT_DEFAULT = A.DEFAULT_JUDGE_VARIANT  # Sprint 10 follow-up: v1 beat the base prompt on both case sets (0017)
+DROP_BLOCKS_DEFAULT = A.DEFAULT_JUDGE_DROP_BLOCKS  # block 2, the century summary, also won removal on both sets (0017)
 
 
-async def _one(c: Candidate, base: str, make_gateway: Any, checks: Checks, model: str, arm: str = ARM_DEFAULT) -> Any:
+def judge_packet(packet: Any) -> Any:
+    """The packet the default judge reads. Block 2 is removed only for the patrol default; the benchmark keeps every block."""
+    for block in DROP_BLOCKS_DEFAULT:
+        packet = drop_block(packet, block)
+    return packet
+
+
+async def _one(c: Candidate, base: str, make_gateway: Any, checks: Checks, model: str, arm: str = ARM_DEFAULT,
+               judge_variant: str | None = JUDGE_VARIANT_DEFAULT, drop_blocks: Sequence[int] = DROP_BLOCKS_DEFAULT) -> Any:  # fmt: skip
     gw = make_gateway(c.packet.candidate_id)
     kw = {"n_triggers": c.n_triggers, "checks": checks, "model_id": model, "arm": arm, "record_arguments": arm == "judge"}
+    packet = c.packet
+    for block in drop_blocks:
+        packet = drop_block(packet, block)
     if base == "fallback":
-        return await run_debate(c.packet, fallback_agents(gw), **kw)
+        return await run_debate(packet, fallback_agents(gw, judge_variant=judge_variant), **kw)
     from computers.crew.base import nooa_client
 
     with L.Shim(gw) as shim:
         client = nooa_client(shim.base_url)
         try:
-            return await run_debate(c.packet, nooa_agents(client, gw), **kw)
+            return await run_debate(packet, nooa_agents(client, gw, judge_variant=judge_variant), **kw)
         finally:
             await client.aclose()
 
@@ -60,6 +74,8 @@ def run_crew(
     checks: Checks | None = None,
     review_queue: str | os.PathLike[str] | None = None,
     arm: str = ARM_DEFAULT,
+    judge_variant: str | None = JUDGE_VARIANT_DEFAULT,
+    drop_blocks: Sequence[int] = DROP_BLOCKS_DEFAULT,
 ) -> dict[str, Any]:
     if base not in ("nooa", "fallback"):
         raise ValueError("base must be nooa or fallback")
@@ -75,7 +91,7 @@ def run_crew(
 
         async def guarded(c: Candidate) -> Any:
             async with sem:
-                return await _one(c, base, make_gateway, checks, cfg.model, arm)
+                return await _one(c, base, make_gateway, checks, cfg.model, arm, judge_variant, drop_blocks)
 
         return await asyncio.gather(*(guarded(c) for c in candidates))
 
@@ -90,6 +106,8 @@ def run_crew(
             queued += append_review_queue(case, review_queue, c.l2_score)
     out = report(cases, candidates, base=base, budget=budget, queued=queued)
     out["arm"] = arm
+    out["judge_variant"] = judge_variant
+    out["packet_blocks_removed"] = list(drop_blocks)
     return out
 
 
@@ -142,6 +160,7 @@ def compare(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
 def format_report(r: dict[str, Any]) -> str:
     lines = [
         f"Crew run on {r['base']}: {r['judged']} of {r['candidates']} candidates judged ({r['reference']} references). {r['note']}",
+        f"  arm {r.get('arm', 'judge')}, Cannon prompt {r.get('judge_variant') or 'base'}, packet blocks removed {r.get('packet_blocks_removed', [])}",
         f"  verdicts {r['verdicts']}",
         f"  causes {r['causes']}",
         f"  rebuttal in {100 * r['rebuttal_share']:.0f}% of debates; claims kept {r['claims_kept']}, removed {r['claims_removed'] or 'none'}, flagged by report-only checks {r['claims_flagged_report_only'] or 'none'}",
