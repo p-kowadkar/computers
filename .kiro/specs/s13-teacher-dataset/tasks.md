@@ -1,0 +1,17 @@
+# Tasks: S13 the teacher dataset
+- [x] 1. Plain example format and filters
+  - `ml/verdict_distill/dataset.py`: Example, save/load, split, `check_reply`, summary; tests, including the real-cause set against the crew schema.
+- [x] 2. Example builder
+  - `crew/teacher_data.py`: L3 cases, gold artifacts, patrol unknowns, `computers ml teacher-data`; tests with synthetic packets and labels.
+- [x] 3. Teacher runner
+  - `crew/teacher.py`: cached judge calls, filter, cost report, offline replay, `computers crew teacher-run`; tests with the scripted model.
+- [x] 4. Formatting and token lengths
+  - `ml/verdict_distill/format.py`, tokenizer/character counts, tests for the assistant format and no block 5 on injected examples.
+- [x] 5. Verification and card
+  - `teacher-sample`, `teacher-score`, `ml/verdict_distill/card.py`; tests that unverified runs cannot report an error rate.
+- [x] 6. Offline smoke build and checks
+  - Build a small example set from the real data, run a scripted/offline teacher, write a card marked unverified; full suite, pre-commit, property tests.
+- [ ] 7. Live teacher pass (owner)
+  - Choose the teacher (`0016`), run `crew teacher-run --yes`, hand-check 200, run `teacher-score`, then write the dataset card.
+- [x] 8. Decision record and plan
+  - `0020`, plan S13 row and changelog, with measured teacher error or an honest blocked status.

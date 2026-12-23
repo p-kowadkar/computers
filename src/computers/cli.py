@@ -289,6 +289,12 @@ def cmd_site(args: argparse.Namespace) -> int:
     return 0
 
 
+def _snapshot_digest(data_dir: Path) -> str:
+    from computers.data.snapshot import SnapshotStore
+
+    return SnapshotStore(data_dir).digest()
+
+
 def cmd_ml(args: argparse.Namespace) -> int:
     from computers.l1.candidates import TEST_TILES, check_test_tile_allowed
     from computers.ml import datacard, dataset, sequences
@@ -335,6 +341,20 @@ def cmd_ml(args: argparse.Namespace) -> int:
         print(f"wrote {r['crops']} validation crops on {r['plates']} plates to {r['path']} "
               f"({r['dimensions']} features, {r['labels']})")
         return 0
+    if args.action == "teacher-data":
+        from computers.crew import teacher_data as TD
+        from computers.ml.verdict_distill.card import write_card
+        from computers.ml.verdict_distill.dataset import save_examples, summarise
+
+        examples, skipped = TD.build_examples(data_dir, per_family=args.per_family, seed=args.seed, patrol=args.patrol)
+        path = Path(args.examples) if args.examples else data_dir / "gold" / "teacher" / "v1" / "examples.jsonl"
+        save_examples(examples, path)
+        card = path.parent / "data-card.md"
+        write_card(card, examples, snapshot_digest=_snapshot_digest(data_dir))
+        s = summarise(examples)
+        print(f"wrote {s['examples']} examples to {path}: {s['by_truth']}; skipped {skipped or 'none'}")
+        print(f"card {card}; teacher not run")
+        return 0
     if args.action in ("train", "eval"):
         try:
             from computers.ml.lc_encdec import report, train
@@ -374,6 +394,8 @@ def cmd_crew(args: argparse.Namespace) -> int:
         return _crew_run(args)
     if args.action in ("bench-build", "bench-run", "bench-decide"):
         return _crew_bench(args)
+    if args.action in ("teacher-run", "teacher-sample", "teacher-score"):
+        return _crew_teacher(args)
     if args.action == "compare":
         from computers.crew import run as CR
 
@@ -465,6 +487,100 @@ def _crew_key() -> int:
         return 0
     print(f"OpenRouter refused it (HTTP {status}). Check the key in the dashboard; it may be revoked or mistyped.")
     return 1
+
+
+def _teacher_paths(data_dir: Path) -> dict[str, Path]:
+    root = data_dir / "gold" / "teacher" / "v1"
+    return {"root": root, "examples": root / "examples.jsonl", "rows": root / "teacher.jsonl",
+            "accepted": root / "accepted.jsonl", "card": root / "data-card.md", "verify": root / "verify.jsonl",
+            "verification": root / "verification.json", "report": data_dir / "reports" / "teacher-run.json"}  # fmt: skip
+
+
+def _crew_teacher(args: argparse.Namespace) -> int:
+    from computers.crew import llm as L
+    from computers.crew import teacher as T
+    from computers.ml.verdict_distill.card import write_card
+    from computers.ml.verdict_distill.dataset import load_examples, save_examples, summarise
+    from computers.ml.verdict_distill.format import render_training_example, token_lengths
+
+    data_dir = Path(args.data_dir)
+    paths = _teacher_paths(data_dir)
+    if args.action == "teacher-score":
+        if not paths["verify"].is_file():
+            print(f"crew: {paths['verify']} is missing; run `computers crew teacher-sample` first")
+            return 1
+        rows = [json.loads(line) for line in paths["verify"].read_text().splitlines() if line.strip()]
+        result = T.score_verification(rows)
+        paths["verification"].write_text(json.dumps(result, indent=1) + "\n")
+        print(json.dumps(result, indent=1))
+        if result.get("verified") and paths["examples"].is_file() and paths["rows"].is_file():
+            examples = load_examples(paths["examples"])
+            accepted = load_examples(paths["accepted"]) if paths["accepted"].is_file() else examples
+            write_card(paths["card"], accepted, teacher=json.loads(paths["report"].read_text()) if paths["report"].is_file() else None,
+                       verification=result, snapshot_digest=_snapshot_digest(data_dir))
+        return 0 if result.get("verified") else 1
+    if args.action == "teacher-sample":
+        if not paths["examples"].is_file() or not paths["rows"].is_file():
+            print("crew: no teacher run yet; run `computers crew teacher-run` first")
+            return 1
+        if paths["verify"].exists() and not args.force:
+            print(f"crew: {paths['verify']} exists; a person may have filled it. Use --force to replace it")
+            return 1
+        examples = load_examples(paths["examples"])
+        rows = [json.loads(line) for line in paths["rows"].read_text().splitlines() if line.strip()]
+        sample = T.sample_verification(examples, {"rows": rows}, n=args.sample_n, seed=args.seed)
+        paths["verify"].parent.mkdir(parents=True, exist_ok=True)
+        paths["verify"].write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in sample))
+        print(f"wrote {len(sample)} rows to {paths['verify']}; fill human_verdict, human_cause and human_note, then run teacher-score")
+        return 0
+    # teacher-run
+    if not _key_or_offline(args):
+        return 1
+    if not paths["examples"].is_file():
+        print(f"crew: {paths['examples']} is missing; run `computers ml teacher-data` first")
+        return 1
+    examples = load_examples(paths["examples"])
+    est = T.estimate_cost(len(examples))
+    print(f"teacher pass: {len(examples)} examples, prompt cannon_v1, no block 2, model {args.model}; "
+          f"estimated ${est:.2f} before the cache, cap ${args.cap:.2f}")  # fmt: skip
+    if est > args.cap and not getattr(args, "offline", False):
+        print("crew: the estimate is above the cap; raise --cap or reduce the example set")
+        return 1
+    if not args.yes and input("Proceed with paid calls? [y/N] ").strip().lower() != "y":
+        print("not run")
+        return 1
+    cfg = L.ModelConfig(args.model, args.provider, args.price_in, args.price_out, max_tokens=args.max_tokens,
+                        reasoning={"enabled": False} if args.reasoning == "off" else None)  # fmt: skip
+    cache_dir = Path(args.cache_dir) if args.cache_dir else data_dir / "llm_cache"
+    report = T.run_teacher(examples, cfg=cfg, cache_dir=cache_dir, log_path=data_dir / "llm_log" / "teacher.jsonl",
+                           base=args.base, budget=L.RunBudget(cap_usd=args.cap), concurrency=args.concurrency)
+    paths["root"].mkdir(parents=True, exist_ok=True)
+    T.save_rows(report["rows"], paths["rows"])
+    accepted = T.accepted_examples(examples, report)
+    save_examples(accepted, paths["accepted"])
+    tokenizer = None
+    if args.tokenizer:
+        try:
+            from transformers import AutoTokenizer
+
+            tokenizer = AutoTokenizer.from_pretrained(args.tokenizer)
+        except ModuleNotFoundError:
+            print("crew: --tokenizer needs the `transformers` package; install it or omit the flag")
+            return 1
+    replies = {r["example_id"]: r["reply"] for r in report["rows"] if r["accepted"]}
+    texts = [render_training_example(e, replies[e.example_id], tokenizer) for e in accepted]
+    verification = json.loads(paths["verification"].read_text()) if paths["verification"].is_file() else None
+    write_card(paths["card"], accepted, teacher={k: v for k, v in report.items() if k != "rows"}, verification=verification,
+               snapshot_digest=_snapshot_digest(data_dir), token_lengths=token_lengths(texts, tokenizer),
+               tokenizer_name=args.tokenizer or "a character estimate, not a tokenizer")
+    summary = {k: v for k, v in report.items() if k != "rows"}
+    paths["report"].parent.mkdir(parents=True, exist_ok=True)
+    paths["report"].write_text(json.dumps(summary, indent=1) + "\n")
+    s = summarise(accepted)
+    print(f"accepted {report['accepted']} of {report['examples']} ({report['reasons']}); "
+          f"wrote {s['by_truth']} to {paths['accepted']}; cost ${report['cost_usd']:.4f}")  # fmt: skip
+    print(f"card {paths['card']}; next: `computers crew teacher-sample`")
+    return 0
 
 
 def _crew_bench(args: argparse.Namespace) -> int:
@@ -777,11 +893,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_site.add_argument("--data-dir", default="data", help="data directory (default: ./data)")
     p_site.set_defaults(func=cmd_site)
     p_ml = sub.add_parser("ml", help="E1 lightcurve model: build the sequence dataset")
-    p_ml.add_argument("action", choices=["build", "train", "eval", "classifier-a", "embeddings"])
+    p_ml.add_argument("action", choices=["build", "train", "eval", "classifier-a", "embeddings", "teacher-data"])
     p_ml.add_argument("--encoder", default="convnext_tiny", help="for `classifier-a`: convnext_tiny (ImageNet weights) or tiny (tests)")
     p_ml.add_argument("--epochs", type=int, default=8, help="for `classifier-a`")
     p_ml.add_argument("--max-train", type=int, default=None, help="for `classifier-a`: cap on training crops")
     p_ml.add_argument("--run-name", default="classifier-a-v0", help="for `embeddings`: the trained run to export")
+    p_ml.add_argument("--per-family", type=int, default=10, help="for `teacher-data`: injected examples per family")
+    p_ml.add_argument("--seed", type=int, default=0, help="for `teacher-data`")
+    p_ml.add_argument("--patrol", type=int, default=0, help="for `teacher-data`: unknown-truth patrol packets")
+    p_ml.add_argument("--examples", help="for `teacher-data`: output JSONL (default data/gold/teacher/v1/examples.jsonl)")
     p_ml.add_argument("--config", help="for `train`: the run's config file")
     p_ml.add_argument("--resume", action="store_true", help="for `train`: continue from the last checkpoint")
     p_ml.add_argument("--run", help="for `eval`: a run directory")
@@ -791,7 +911,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ml.set_defaults(func=cmd_ml)
 
     p_crew = sub.add_parser("crew", help="the crew: spike (Maury only), run (the full debate on N candidates), compare (the two bases)")
-    p_crew.add_argument("action", choices=["key", "spike", "run", "compare", "bench-build", "bench-run", "bench-decide"])
+    p_crew.add_argument("action", choices=["key", "spike", "run", "compare", "bench-build", "bench-run", "bench-decide",
+                                            "teacher-run", "teacher-sample", "teacher-score"])
     p_crew.add_argument("--offline", action="store_true", help="for `run` and `bench-run`: saved responses only, no key needed")
     p_crew.add_argument("--arms", default="judge,skeptic,full", help="for `bench-run`")
     p_crew.add_argument("--blocks", default="2,3,4,9", help="for `bench-run`: blocks removed one at a time from the judge arm")
@@ -800,6 +921,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_crew.add_argument("--exclude", help="for `bench-build`: a case file whose injected cases the new set may not reuse")
     p_crew.add_argument("--report", default="l3bench", help="for `bench-run` and `bench-decide`: report name under data/reports")
     p_crew.add_argument("--confirm-report", help="for `bench-decide`: the report of the confirmation set (record 0017)")
+    p_crew.add_argument("--cap", type=float, default=2.0, help="for `teacher-run`: hard cap in US dollars (default: the run cap)")
+    p_crew.add_argument("--tokenizer", help="for `teacher-run`: a Hugging Face tokenizer for length measurement")
+    p_crew.add_argument("--force", action="store_true", help="for `teacher-sample`: replace an existing hand-check sheet")
+    p_crew.add_argument("--sample-n", type=int, default=200, help="for `teacher-sample`: rows in the hand-check sheet")
     p_crew.add_argument("--per-family", type=int, default=10, help="for `bench-build`")
     p_crew.add_argument("--seed", type=int, default=0, help="for `bench-build`")
     p_crew.add_argument("--base", choices=["nooa", "fallback"], default="nooa", help="for `run`")

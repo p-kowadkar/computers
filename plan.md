@@ -72,6 +72,10 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-12-23 -- Teacher dataset pipeline built offline; live pass waits on the key and a teacher
+
+Record `0020`; spec `.kiro/specs/s13-teacher-dataset/`. Examples, truth filters, tile splits, the teacher runner, the student chat format, a 200-row hand-check tool and the dataset card are built. An offline smoke replay of 60 examples accepted 47 at $0 and correctly refused to report an unmeasured teacher error. There are no artifact examples until the owner's gold labels exist, and no live teacher pass until the owner chooses a teacher (`0016`) and runs it. S14 can use the accepted file, but a real dataset is not claimed.
+
 ### 2026-12-23 -- Observatory site v1 and depth, built locally
 
 Records `0018`, `0019`; specs `.kiro/specs/s18-observatory-site/` and `s19-observatory-depth/`. The site is generated from the 50 real case files: 50 case pages with lightcurves and evidence, and 50 blink comparators against Pan-STARRS DR1, all cached in the snapshot. Methods and the history page are fed from 65 benchmark rows; the home page links straight to the false-alarm rate. The hall of fame shows six `emulsion_colour` candidates and classifier A's 742-crop weak-label embedding map, clearly not gold. The local exit tests pass. Public deployment remains gated on the DASCH derived-data question and a host. S13 to S17 still wait on the teacher and student choices, gold labels and AWS.
@@ -1206,7 +1210,7 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 
 | Sprint | Goal | Exit test |
 |---|---|---|
-| **S13** Teacher dataset **[not started: waits on the cost question in `0016`, your gold labels and the Sprint 9 and 10 live runs]** | Packets at scale, teacher pass, filters, 200 hand-checked | Dataset card with measured teacher error rate |
+| **S13** Teacher dataset **[offline pipeline built 2026-12-23, see `0020`; live pass waits on the key and teacher choice, artifact class on your gold labels]** | Packets at scale, teacher pass, filters, 200 hand-checked | Dataset card with measured teacher error rate |
 | **S14** Student bake-off and dry run | Zero-shot comparison, MLX dry run | Student chosen. One clean local training loop. |
 | **S15** The real fine-tune | SageMaker run, evaluation, confidence router, integrate | Blended accuracy and cost table, student plus escalation |
 | **S16** D2 study | Rhetoric-sensitivity measured, direction found, ablation vs boring fixes | Write-up with controls |
