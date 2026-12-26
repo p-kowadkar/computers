@@ -250,6 +250,17 @@ def test_a_disappearance_can_never_be_real_and_the_rule_is_recorded():
     assert v2.verdict == "real_event" and ev2 == []
 
 
+def test_an_emulsion_verdict_needs_a_non_blue_event_point():
+    bad, ev = D.policy(pk1(), jr(verdict="artifact", cause="emulsion_colour"))
+    assert (bad.verdict, bad.cause) == ("inconclusive", "unknown") and ev[0].rule == "emulsion_colour_without_non_blue"
+    p = pk1()
+    tagged = p.model_copy(update={"evidence": [
+        e.model_copy(update={"payload": {**e.payload, "tags": ["NON_BLUE"]}}) if e.block == 3 and e.kind == "measurement" else e
+        for e in p.evidence]})
+    ok, ev2 = D.policy(tagged, jr(verdict="artifact", cause="emulsion_colour"))
+    assert (ok.verdict, ok.cause) == ("artifact", "emulsion_colour") and ev2 == []
+
+
 def test_unknown_ids_are_removed_from_the_verdict():
     v, ev = D.policy(pk1(), jr(evidence_ids=["E-001", "E-999"]))
     assert v.evidence_ids == ["E-001"] and ev[0].rule == "unknown_evidence_id"

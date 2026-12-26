@@ -8,7 +8,7 @@ The full design is in [`plan.md`](plan.md).
 
 ## Status
 
-Built through S12, with the local Observatory (S18/S19) and the offline parts of S13 to S17. Sprints 9 and 10 ran live: the debate is cut from the verdict (`0013`), and Cannon's v1 prompt with block 2 removed is the patrol default (`0017`). A zero-shot local student is measured (`0021`), D2 found no rhetorical flip (`0023`), and the release replay reproduces the L3 numbers (`0025`). The remaining gates are the owner's gold labels, the teacher and student choices, refreshed AWS credentials, 200 human checks and the DASCH public-data answer. See the roadmap in section 13 of the plan.
+Built through S12, with the local Observatory (S18/S19) and the offline parts of S13 to S17. Sprints 9 and 10 ran live: the debate is cut from the verdict (`0013`), and Cannon's v1 prompt with block 2 removed is the patrol default (`0017`). L3 benchmark v1 drops 11 of 13 known variables whose type and amplitude cannot explain the event; its offline replay is in `0026`. A zero-shot local student is measured (`0021`), D2 found no rhetorical flip (`0023`), and the release replay reproduces the L3 numbers (`0025`). The remaining gates are the owner's gold labels, the teacher and student choices, refreshed AWS credentials, 200 human checks and the DASCH public-data answer. See the roadmap in section 13 of the plan.
 
 ## Setup
 

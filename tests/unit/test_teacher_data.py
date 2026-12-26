@@ -25,11 +25,13 @@ def a_case(case_id, group, real, family, tile="m44", ref=1):
 
 def test_l3_examples_carry_truth_cause_and_a_tile_split(monkeypatch):
     cases = [a_case("i1", "injected", True, "dip"), a_case("k1", "known_variable", True, "step", tile="tcrb", ref=2),
+             a_case("k2", "known_variable", False, "dip", ref=4),  # dropped upstream, never relabelled as not real
              a_case("c1", "constant", False, "outburst", tile="tabby", ref=3)]
     monkeypatch.setattr(TD.B, "build_cases", lambda *a, **k: cases)
     out = TD.l3_examples("unused", per_family=1)
     by_id = {e.example_id: e for e in out}
     vals = list(by_id.values())
+    assert len(out) == 3
     assert [(e.truth, e.cause, e.split) for e in vals] == [
         ("real", "real_dip", "train"), ("real", "real_longterm", "validation"), ("not_real", None, "test")]
     assert all(e.evidence_table.startswith("PACKET") for e in out) and all(not e.image_evidence for e in out)

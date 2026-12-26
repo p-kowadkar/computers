@@ -79,9 +79,9 @@ class ReviewApp:
         c = self.crops[x["cutout_id"]]
         return {
             "cutout_id": c["cutout_id"], "plate": c["exposure_id"], "series": c["series"], "year": round(c["year"], 2),
-            "apass_b": self.apass.get(c["ref_number"]), "detected": c["detected"], "found": c["found"],
+            "apass_b": self.apass.get(c["ref_number"]),
             "position": self.pool.index(x) + 1, "left": len(left), "progress": self.progress(),
-        }  # fmt: skip
+        }  # fmt: skip  detected and found are hints, returned only after a label
 
     def crop_png(self, cutout_id: str, context: bool = False) -> bytes:
         if not _ID.match(cutout_id) or cutout_id not in self.crops:
@@ -98,7 +98,9 @@ class ReviewApp:
         if cid not in self.crops:
             raise KeyError(cid)
         row = self.log.label_crop(cid, str(body.get("label")), body.get("defect_type"), body.get("note"))
-        return {"ok": True, "line_id": row["line_id"], "progress": self.progress()}
+        c = self.crops[cid]
+        return {"ok": True, "line_id": row["line_id"], "progress": self.progress(),
+                "hints": {"detected": bool(c["detected"]), "found": bool(c["found"])}}
 
     def undo(self) -> dict[str, Any]:
         r = self.log.undo()

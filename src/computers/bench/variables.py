@@ -7,12 +7,13 @@ long trend, and leaves out short-period pulsators and rotators, which only add s
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 
 from computers.thresholds import THRESHOLDS
 
-__all__ = ["REFERENCE_TARGETS", "ReferenceTarget", "base_types", "classify", "sexagesimal"]
+__all__ = ["REFERENCE_TARGETS", "ReferenceTarget", "base_types", "classify", "explains_event", "sexagesimal"]
 
 # VSX type codes grouped by why they matter to a plate search.
 LONG_PERIOD = {"M", "SR", "SRA", "SRB", "SRC", "SRD", "L", "LB", "LC"}
@@ -56,6 +57,31 @@ def classify(vsx_type: str | None, amplitude_mag: float | None) -> str | None:
     if known and any(c in ECLIPSING for c in codes):
         return "eclipsing"
     return None
+
+
+EVENT_KINDS = {
+    "long_period": frozenset({"dip", "long_term", "step"}),
+    "rv_tauri": frozenset({"dip", "long_term", "step"}),
+    "eruptive": frozenset({"outburst"}),
+    "eclipsing": frozenset({"dip"}),
+}
+
+
+def explains_event(vsx_type: str | None, amplitude_mag: float | None, event_kind: str, event_amplitude_mag: float | None) -> bool:
+    """Whether a kept VSX entry can explain this event, by type and by amplitude.
+
+    `classify` first decides whether the entry is a variable the plates can resolve at all. Then the variable class
+    must be able to make the trigger's shape, and its catalogued amplitude must be at least the event's amplitude:
+    a 0.5 mag variable cannot explain a 0.63 mag dip, and an eclipsing binary does not explain a long-term trend.
+    """
+    kind = classify(vsx_type, amplitude_mag)
+    if kind is None or amplitude_mag is None or event_amplitude_mag is None:
+        return False
+    if not math.isfinite(amplitude_mag) or not math.isfinite(event_amplitude_mag):
+        return False
+    if amplitude_mag < 0 or event_amplitude_mag < 0 or amplitude_mag < event_amplitude_mag:
+        return False
+    return event_kind in EVENT_KINDS[kind]
 
 
 def sexagesimal(ra_hms: str, dec_dms: str) -> tuple[float, float]:

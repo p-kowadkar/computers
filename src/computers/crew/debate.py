@@ -103,6 +103,11 @@ def _class_cause_error(v: JudgeReply) -> str | None:
     return None
 
 
+def _non_blue_event_point(packet: ContextPacket) -> bool:
+    """Whether any event measurement in block 3 carries the NON_BLUE tag."""
+    return any("NON_BLUE" in (e.payload.get("tags") or []) for e in packet.evidence if e.block == 3 and e.kind == "measurement")
+
+
 def policy(packet: ContextPacket, reply: JudgeReply) -> tuple[JudgeReply, list[PolicyEvent]]:
     """The deterministic rules after Cannon, except the repair call, which `run_debate` makes. Order: (a), (b) check, (c)."""
     events: list[PolicyEvent] = []
@@ -110,6 +115,12 @@ def policy(packet: ContextPacket, reply: JudgeReply) -> tuple[JudgeReply, list[P
         events.append(PolicyEvent(rule="disappearance_cap", detail=(
             "a disappearance cannot be real_event on lightcurve evidence alone (plan 6.6): it needs cutouts from 3 or more "
             "plates, absence from Gaia and a human sign-off. Changed to inconclusive."
+        )))  # fmt: skip
+        reply = reply.model_copy(update={"verdict": "inconclusive", "cause": "unknown"})
+    if reply.verdict == "artifact" and reply.cause == "emulsion_colour" and not _non_blue_event_point(packet):
+        events.append(PolicyEvent(rule="emulsion_colour_without_non_blue", detail=(
+            "no event point is flagged NON_BLUE, so the emulsion explanation has no evidence in the event itself. "
+            "Changed to inconclusive."
         )))  # fmt: skip
         reply = reply.model_copy(update={"verdict": "inconclusive", "cause": "unknown"})
     known = packet.ids()

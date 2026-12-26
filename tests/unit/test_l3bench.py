@@ -265,9 +265,14 @@ def test_on_a_set_where_nothing_is_recovered_the_builder_returns_no_cases_and_sa
 @pytest.mark.slow
 @pytest.mark.skipif(not (REAL / "silver" / "leavitt").exists() and not (REAL / "gold").exists(), reason="needs the local dev data")
 def test_the_real_case_set_has_labelled_groups_no_hint_and_is_reproducible():
-    a = B.build_cases(REAL, per_family=2, seed=3)
+    assert B.VERSION == "v1"
+    info = {}
+    a = B.build_cases(REAL, per_family=2, seed=3, info=info)
     b = B.build_cases(REAL, per_family=2, seed=3)
     assert [c.case_id for c in a] == [c.case_id for c in b]
+    assert info["known_variables_kept"] == 2 and info["known_variables_dropped"] == 11
+    assert info["known_variable_drop_reasons"] == {"classify": 9, "amplitude": 1, "event_type": 1}
+    assert all(c.real for c in a if c.group == "known_variable")
     planted = {c.case_id for c in a if c.group == "injected"}
     other = B.build_cases(REAL, per_family=2, seed=3, exclude=planted)  # a confirmation set: new planted signals, same others
     assert not planted & {c.case_id for c in other} and sum(c.group == "injected" for c in other) == len(planted)
@@ -279,5 +284,9 @@ def test_the_real_case_set_has_labelled_groups_no_hint_and_is_reproducible():
     assert "inject" not in blob and all(c.packet.packet_version == "v1" and c.packet.candidate_id == c.case_id for c in a)
     for c in a:
         ev = {e.kind: e.payload for e in c.packet.evidence}
-        assert ev["score"]["l2_score"] is None and ev["vsx"]["match"] is False
+        assert ev["score"]["l2_score"] is None
+        if c.group == "known_variable":
+            assert ev["vsx"].get("withheld") is True and "match" not in ev["vsx"]
+        else:
+            assert ev["vsx"]["match"] is False
         assert next(e.payload for e in c.packet.evidence if e.kind == "check" and e.payload["check"] == "known_variable")["status"] == "pass"

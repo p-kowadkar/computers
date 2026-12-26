@@ -131,7 +131,9 @@ def test_the_app_serves_the_pool_in_order_never_shows_the_weak_label_and_resumes
     first = app.next_item()
     assert first["cutout_id"] == "C-00000000000000" and first["left"] == 5
     assert "weak" not in json.dumps(first) and "SUSPECTED" not in json.dumps(first) and "aflags" not in first
-    app.label({"target_id": first["cutout_id"], "label": "real"})
+    assert "detected" not in first and "found" not in first  # hints wait until after the label
+    result = app.label({"target_id": first["cutout_id"], "label": "real"})
+    assert result["hints"] == {"detected": True, "found": True}
     assert app.next_item()["cutout_id"] == "C-00000000000001" and app.next_item(skip=2)["cutout_id"] == "C-00000000000003"
     again = ReviewApp(d, "pk")  # a new session picks up where the last stopped
     assert again.next_item()["cutout_id"] == "C-00000000000001" and again.progress() == {"pool": 5, "labelled": 1, "counts": {"real": 1}}

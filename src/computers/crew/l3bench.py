@@ -1,4 +1,4 @@
-"""L3 benchmark v0: the crew scored on cases whose answer is known (plan 10.3 b, 10.5; spec S10).
+"""L3 benchmark v1: the crew scored on cases whose answer is known (plan 10.3 b, 10.5; spec S10).
 
 Three groups, all from the dev split:
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import os
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
@@ -24,11 +25,12 @@ from typing import Any
 
 import numpy as np
 
+from computers.bench.variables import classify, explains_event
 from computers.crew import agents as A
 from computers.crew import llm as L
 from computers.crew.debate import drop_block, fallback_agents, nooa_agents, run_debate
 from computers.crew.fleming import ensemble_for
-from computers.crew.packet import build_packet
+from computers.crew.packet import build_packet, shared_shift_hits
 from computers.crew.schemas import ContextPacket
 
 __all__ = [
@@ -47,18 +49,20 @@ __all__ = [
     "run_bench",
     "save_cases",
     "score",
+    "shift_summary",
 ]
 
 FAMILIES = ("outburst", "dip", "step", "linear", "wave")
 EXPECTED_CAUSE = {"outburst": "real_outburst", "dip": "real_dip", "step": "real_longterm", "linear": "real_longterm", "wave": "real_longterm"}
 KIND_CAUSE = {"outburst": "real_outburst", "dip": "real_dip", "step": "real_longterm", "long_term": "real_longterm"}
-BLOCKS = (2, 3, 4, 9)  # block 1 holds the event; block 7 is "no match" on every case once the VSX hints are removed
+BLOCKS = (2, 3, 4, 9)  # block 1 holds the event; block 7 is withheld for known variables and a true no-match otherwise
 ARM_CALLS = {"judge": 1.0, "skeptic": 2.0, "full": 5.5}  # expected model calls per case, for the estimate
 COST_PER_CALL = 0.001  # US dollars: about 6,000 tokens in and 700 out on the Sprint 8 model (0010)
-VERSION = "v0"
+VERSION = "v1"
 NOTE = (
     "Scored on known answers from the dev split. The not-real group is mostly single-series outbursts that block 9 flags. "
-    "The real group is planted signals and catalogued variables. No hand-labelled plate defect is in the set (Sprint 11)."
+    "The real group is planted signals and catalogued variables whose type and amplitude explain the event. "
+    "No hand-labelled plate defect is in the set (Sprint 11)."
 )
 
 
@@ -71,26 +75,27 @@ class Case:
     tile: str
     ref_number: int
     packet: ContextPacket
+    shared_shift: tuple[dict[str, Any], ...] = ()  # report-only L1 check; not a kill reason
 
     def to_dict(self) -> dict[str, Any]:
         return {"case_id": self.case_id, "group": self.group, "real": self.real, "family": self.family, "tile": self.tile,
-                "ref_number": self.ref_number, "packet": self.packet.model_dump()}  # fmt: skip
+                "ref_number": self.ref_number, "packet": self.packet.model_dump(), "shared_shift": list(self.shared_shift)}  # fmt: skip
 
 
 def _case_id(*parts: Any) -> str:
     return "L3-" + hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest()[:12]
 
 
-def _packet(case_id: str, star: dict, trig: Any, inp: Any, ens: dict) -> ContextPacket:
+def _packet(case_id: str, star: dict, trig: Any, inp: Any, ens: dict, *, vsx_withheld: bool = False) -> ContextPacket:
     cand = {"candidate_id": case_id, "l2_score": None, "l1_flags": []}  # no L2 score and no flags: they would tell groups apart
-    return build_packet(cand, star, trig, inp, v1=True, ensemble=ens, vsx=None)
+    return build_packet(cand, star, trig, inp, v1=True, ensemble=ens, vsx=None, vsx_withheld=vsx_withheld)
 
 
 # ---------------------------------------------------------------------------- the case set
 
 
 def build_cases(data_dir: str | os.PathLike[str], *, per_family: int = 10, seed: int = 0, exclude: Collection[str] = (),
-                say: Callable[[str], None] = lambda _: None) -> list[Case]:  # fmt: skip
+                info: dict[str, Any] | None = None, say: Callable[[str], None] = lambda _: None) -> list[Case]:  # fmt: skip
     """The labelled case set of the dev split, fixed by the seed.
 
     `exclude` holds case ids an injected case may not take, so a confirmation set gets planted signals that no earlier
@@ -148,7 +153,7 @@ def build_cases(data_dir: str | os.PathLike[str], *, per_family: int = 10, seed:
             if cid in exclude:
                 continue
             pk = _packet(cid, stars[tile_of[hid]][hid], trig, inp, ensemble_for(ctx, hid, curve, trig.evidence))
-            cases.append(Case(cid, "injected", True, fam, tile_of[hid], hid, pk))
+            cases.append(Case(cid, "injected", True, fam, tile_of[hid], hid, pk, shared_shift_hits(pk)))
             got += 1
             if got >= per_family:
                 break
@@ -167,10 +172,12 @@ def build_cases(data_dir: str | os.PathLike[str], *, per_family: int = 10, seed:
         trig = max(surv, key=lambda t: (t.amplitude_mag, -t.epoch_start))
         cid = _case_id("constant", hid, trig.kind, round(trig.epoch_start, 2))
         pk = _packet(cid, stars[tile_of[hid]][hid], trig, inp, ensemble_for(ctx, hid, curve, trig.evidence))
-        cases.append(Case(cid, "constant", False, trig.kind, tile_of[hid], hid, pk))
+        cases.append(Case(cid, "constant", False, trig.kind, tile_of[hid], hid, pk, shared_shift_hits(pk)))
         n_const += 1
     say(f"  constant false triggers: {n_const}")
     n_kv = 0
+    skipped: Counter[str] = Counter()
+    dropped: list[dict[str, Any]] = []
     for tile in DEV_TILES:
         cpath = silver.silver_path(data_dir, "candidates", tile)
         if not cpath.is_file():
@@ -182,31 +189,66 @@ def build_cases(data_dir: str | os.PathLike[str], *, per_family: int = 10, seed:
             best.setdefault(int(r["ref_number"]), r)
         if not best:
             continue
+        vpath = silver.silver_path(data_dir, "vsx_match", tile)
+        vsx_rows = {int(v["ref_number"]): v for v in pq.read_table(vpath).to_pylist()} if vpath.is_file() else {}
         ctx = TileContext.from_silver(data_dir, tile)
         for ref, r in sorted(best.items()):
             res = analyse_star(ctx, ref)
             trig = next(t for t in res.triggers if t.kind == r["event_type"] and round(t.epoch_start, 2) == round(r["epoch_start"], 2))
+            v = vsx_rows.get(ref, {})
+            vtype, vamp = v.get("vsx_type"), v.get("vsx_amplitude_mag")
+            if not explains_event(vtype, vamp, trig.kind, trig.amplitude_mag):
+                if classify(vtype, vamp) is None:
+                    reason = "classify"
+                elif vamp is None or not math.isfinite(vamp) or vamp < 0 or vamp < trig.amplitude_mag:
+                    reason = "amplitude"
+                else:
+                    reason = "event_type"
+                skipped[reason] += 1
+                dropped.append({"ref_number": ref, "tile": tile, "event_kind": trig.kind,
+                                "event_amplitude_mag": round(float(trig.amplitude_mag), 3), "vsx_name": v.get("vsx_name"),
+                                "vsx_type": vtype, "vsx_amplitude_mag": vamp, "reason": reason})
+                continue
             cid = _case_id("known_variable", tile, ref, trig.kind, round(trig.epoch_start, 2))
-            pk = _packet(cid, stars[tile][ref], trig, res.inp, ensemble_for(ctx, ref, res.curve, trig.evidence))
-            cases.append(Case(cid, "known_variable", True, trig.kind, tile, ref, pk))
+            pk = _packet(cid, stars[tile][ref], trig, res.inp, ensemble_for(ctx, ref, res.curve, trig.evidence), vsx_withheld=True)
+            cases.append(Case(cid, "known_variable", True, trig.kind, tile, ref, pk, shared_shift_hits(pk)))
             n_kv += 1
-    say(f"  known variables: {n_kv}")
+    say(f"  known variables: {n_kv} kept, {sum(skipped.values())} dropped {dict(skipped)}")
+    if info is not None:
+        info.update({"known_variables_kept": n_kv, "known_variables_dropped": sum(skipped.values()),
+                     "known_variable_drop_reasons": dict(skipped), "dropped_known_variables": dropped})
     return sorted(cases, key=lambda c: c.case_id)
 
 
 def save_cases(cases: Sequence[Case], path: str | os.PathLike[str], *, seed: int, per_family: int, snapshot_digest: str,
-               excluded_from: str | None = None) -> None:  # fmt: skip
+               excluded_from: str | None = None, build_info: dict[str, Any] | None = None) -> None:  # fmt: skip
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     head = {"version": VERSION, "seed": seed, "per_family": per_family, "snapshot_digest": snapshot_digest}
     if excluded_from:
         head["injected_cases_excluded_from"] = excluded_from
+    if build_info:
+        head["build"] = build_info
     p.write_text(json.dumps({**head, "counts": dict(Counter(c.group for c in cases)), "cases": [c.to_dict() for c in cases]}, indent=1) + "\n")
 
 
 def load_cases(path: str | os.PathLike[str]) -> list[Case]:
     d = json.loads(Path(path).read_text())
-    return [Case(c["case_id"], c["group"], c["real"], c["family"], c["tile"], c["ref_number"], ContextPacket.model_validate(c["packet"])) for c in d["cases"]]
+    return [Case(c["case_id"], c["group"], c["real"], c["family"], c["tile"], c["ref_number"], ContextPacket.model_validate(c["packet"]),
+                 tuple(c.get("shared_shift", ()))) for c in d["cases"]]
+
+
+def shift_summary(cases: Sequence[Case]) -> dict[str, Any]:
+    """How many cases the report-only shared-plate-shift check hits, by group. No trigger is rejected here."""
+    out: dict[str, Any] = {}
+    for group in ("injected", "constant", "known_variable"):
+        rows = [c for c in cases if c.group == group]
+        live = {c.case_id: shared_shift_hits(c.packet) for c in rows}
+        hit = [c for c in rows if live[c.case_id]]
+        out[group] = {"cases": len(rows), "hit_cases": len(hit), "hit_plates": sum(len(live[c.case_id]) for c in hit),
+                      "examples": [{"case_id": c.case_id, "ref_number": c.ref_number, "family": c.family,
+                                    "plates": [h["plate"] for h in live[c.case_id]]} for c in hit[:5]]}
+    return out
 
 
 # ------------------------------------------------------------------------------- the runs

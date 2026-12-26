@@ -16,11 +16,12 @@ from typing import Any
 import numpy as np
 
 from computers.crew.schemas import ContextPacket, EventDescription, Evidence, StarIdentity
+from computers.l1.plate_shift import shared_plate_shift
 from computers.l1.tags import Tag
 from computers.l1.triggers import Trigger, TriggerInput
 from computers.thresholds import THRESHOLDS
 
-__all__ = ["BLOCK_ORDER", "MAX_EVENT_POINTS", "TOKEN_BUDGET", "TOKEN_BUDGET_V1", "UNAVAILABLE_V1", "build_packet", "estimate_tokens", "render"]
+__all__ = ["BLOCK_ORDER", "MAX_EVENT_POINTS", "TOKEN_BUDGET", "TOKEN_BUDGET_V1", "UNAVAILABLE_V1", "build_packet", "estimate_tokens", "render", "shared_shift_hits"]
 
 TOKEN_BUDGET = 2500  # plan 8.4 [start]
 MAX_EVENT_POINTS = 30  # block 3 never lists more points than this
@@ -174,7 +175,9 @@ def _block4(ensemble: Mapping[str, Any] | None) -> tuple[list[tuple[int, str, di
     return out, note
 
 
-def _block7(vsx: Mapping[str, Any] | None) -> list[tuple[int, str, dict]]:
+def _block7(vsx: Mapping[str, Any] | None, *, withheld: bool = False) -> list[tuple[int, str, dict]]:
+    if withheld:
+        return [(7, "vsx", {"withheld": True, "note": "VSX information is withheld in this benchmark packet"})]
     if not vsx:
         return [(7, "vsx", {"match": False, "note": "no match in the local VSX match table"})]
     return [(7, "vsx", {
@@ -206,18 +209,20 @@ def build_packet(
     v1: bool = False,
     ensemble: Mapping[str, Any] | None = None,
     vsx: Mapping[str, Any] | None = None,
+    vsx_withheld: bool = False,
 ) -> ContextPacket:
     """The packet of one candidate. `candidate` has `candidate_id`, `l2_score` and `l1_flags`; `star` is a stars-table row.
 
     `v1=True` adds block 4 (from `ensemble`) and block 7 (from `vsx`), lists the blocks that are not available, and
-    allows 3,000 tokens. Without it the result is the Sprint 8 packet, unchanged.
+    allows 3,000 tokens. `vsx_withheld=True` marks block 7 as withheld instead of saying there is no match, which is
+    what a benchmark does when the answer must not leak. Without it the result is the Sprint 8 packet, unchanged.
     """
     budget = (TOKEN_BUDGET_V1 if v1 else TOKEN_BUDGET) if budget is None else budget
     b1, b2 = _block1(candidate, star, trigger), _block2(inp)
     b3, note3 = _block3(trigger, inp)
     b9 = _checks(candidate, trigger, inp)
     b4, note4 = _block4(ensemble) if v1 else ([], None)
-    b7 = _block7(vsx) if v1 else []
+    b7 = _block7(vsx, withheld=vsx_withheld) if v1 else []
     cuts: list[str] = [n for n in (note3, note4) if n]
     event = EventDescription(
         kind=trigger.kind, epoch_start=float(trigger.epoch_start), epoch_end=float(trigger.epoch_end),
@@ -286,3 +291,16 @@ def render(packet: ContextPacket, role: str = "maury") -> str:
         lines.append("## Cuts made to fit the budget")
         lines += [f"- {c}" for c in packet.cuts]
     return "\n".join(lines)
+
+
+def shared_shift_hits(packet: ContextPacket) -> tuple[dict[str, Any], ...]:
+    """The report-only shared-plate-shift check for a packet, as plain dicts. It never changes the packet or the trigger."""
+    events = [e.payload for e in packet.evidence if e.block == 3 and e.kind == "measurement"]
+    plates = [e.payload for e in packet.evidence if e.block == 4 and e.kind == "plate_offset"]
+    hits = shared_plate_shift(
+        events, plates,
+        min_comparisons=int(THRESHOLDS["comparison_min_per_plate"].value),
+        tolerance_mag=float(THRESHOLDS["shared_plate_shift_tolerance_mag"].value),
+        floor_mag=float(THRESHOLDS["amplitude_floor_long_term_mag"].value),
+    )
+    return tuple(h.to_dict() for h in hits)

@@ -72,6 +72,10 @@ Spec: `.kiro/specs/s1b-thin-client/`. Record: `docs/decisions/0003-tile-sizes-an
 - **Defaults adopted** (`0004`): the absolute L3 budget cap (7.5) and the plate-disjoint split rule (9.0). You can overrule either.
 - **Outside services on 2026-11-25:** Strasbourg VizieR and SIMBAD were down (SIMBAD works on `simbad.harvard.edu`). The CfA VizieR mirror is flaky for VSX. AAVSO's API sits behind Cloudflare. Gaia DR4 is due 2026-12-02 12:00 CET.
 
+### 2026-12-23 -- L3 benchmark v1: variable truth, withheld VSX and two report-only checks
+
+Record `0026`. Known variables count as real only when `variables.classify()` keeps them and their type and amplitude explain the event; 11 of 13 are dropped, not relabelled. Both case sets are rebuilt as v1 with 89 cases each, and the kept known-variable packets mark block 7 as withheld instead of claiming no VSX match. The current judge default is not retuned. Offline replay scores 87 of 89 cases per set at $0; the two new known-variable prompts need paid calls, so the full v1 score waits for the owner's go-ahead. A shared-plate-shift check hits 1 planted signal and no patrol candidate, and an emulsion verdict now needs a non-blue event point. The review UI hides detection hints until a crop is labelled.
+
 ### 2026-12-23 -- S13 to S20: offline builds, a zero-shot student, and an honest release boundary
 
 Records `0020` to `0025`. The teacher pipeline, student bake-off, router, AWS entries, D2 harness and E3 harness are built. The zero-shot Gemma 4 E4B student scores 0.740 verdict accuracy with schema-valid and citation rates of 1.000 on 200 L3 case rows, and its confidence router reaches 0.833 on T CrB validation at $0.000444 per case. The 20-iteration smoke adapter is unusable and is not integrated. D2's forceful advocate changed 0 of 47 verdicts, so no direction was pursued. E3 stops at 0 human-resolved cases. The release replay reproduces every 0017 arm and the decision at $0 from a git-ignored local bundle. The remaining gates are the owner's gold labels, teacher and student choices, refreshed AWS credentials, 200 human checks and the DASCH public-data answer. Nothing public is claimed.
@@ -1201,7 +1205,7 @@ Weekend-sized sprints. Each ends in something you can look at: a plot, a number,
 |---|---|---|
 | **S8** NOOA spike and MCP **[built and run live 2026-11-27; see the changelog]** | One agent (Maury) end to end. Gateway confirmed. Trace viewer up. Both MCP servers with cache. Container. | 10 of 10 packets return a schema-valid argument, on NOOA and on the fallback base class |
 | **S9** Packets and full crew **[built and run live 2026-12-13; 50 of 50 on both bases]** | Packet builder, all six agents, debate loop, claim validator | 50 candidates judged end to end with case files |
-| **S10** Crew evaluation **[done 2026-12-13: the debate is cut from the verdict, see `0013`; Cannon prompt v1 and no block 2 adopted, see `0017`]** | L3 benchmark v0, debate ablation, packet-block ablation | Decision on whether the debate stays, with numbers |
+| **S10** Crew evaluation **[done 2026-12-13: the debate is cut from the verdict, see `0013`; Cannon prompt v1 and no block 2 adopted, see `0017`; case truth corrected in v1, see `0026`]** | L3 benchmark v0, debate ablation, packet-block ablation | Decision on whether the debate stays, with numbers |
 
 ### Phase 4 -- Labels and classifier A
 

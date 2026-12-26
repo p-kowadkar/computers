@@ -64,6 +64,7 @@ _REGISTRY = [
     Threshold("leavitt_unusual_min_triggers", 3.0, "surviving triggers", "start", "8.1"),
     Threshold("source_split_overlap_max", 0.1, "fraction", "start", "6.1"),
     Threshold("blend_max_diff_mag", 0.3, "mag", "start", "6.1"),
+    Threshold("shared_plate_shift_tolerance_mag", 0.3, "mag", "start", "6.1"),
     Threshold("shape_outlier_sigma", 3.0, "sigma", "start", "6.1"),
     Threshold("deep_limit_margin_mag", 1.0, "mag", "start", "6.1"),
     Threshold("colorterm_blue_min", -0.53, "colour term", "start", "6.1"),

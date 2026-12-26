@@ -48,7 +48,7 @@
       <span><kbd>space</kbd> skip</span>
       <span><kbd>z</kbd> undo</span>
     </div>
-    <p class="note">The star should be at the centre of the crop. Label what is at the centre: a real stellar image, nothing at all, or the kind of defect. The weak label from DASCH's flags is never shown, so it cannot sway you.</p>
+    <p class="note">The star should be at the centre of the crop. Label what is at the centre: a real stellar image, nothing at all, or the kind of defect. The weak label from DASCH's flags is never shown, so it cannot sway you. Detection and image-location hints appear only after you label the crop.</p>
   </section>
   <section id="verdicts" hidden>
     <p class="note">Case files with a verdict. Agree or disagree with Cannon; a disagreement needs a reason.</p>
@@ -74,9 +74,7 @@ async function next() {
   $("crop").src = `/api/crop/${current.cutout_id}.png`;
   $("ctx").src = `/api/crop/${current.cutout_id}.png?ctx=1`;
   const mag = current.apass_b == null ? "?" : current.apass_b.toFixed(2);
-  $("meta").textContent = `plate ${current.plate} (series ${current.series}), ${current.year}; star B ${mag}` +
-    `${current.detected ? "" : "; DASCH has no detection here"}${current.found ? "" : "; no image found near the predicted position"}` +
-    `. ${current.left} left.`;
+  $("meta").textContent = `plate ${current.plate} (series ${current.series}), ${current.year}; star B ${mag}. ${current.left} left.`;
 }
 async function post(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
@@ -91,8 +89,11 @@ document.addEventListener("keydown", async (ev) => {
     busy = true;
     if (k in KEYS && current) {
       const [label, defect_type] = KEYS[k];
-      await post("/api/label", { target_id: current.cutout_id, label, defect_type });
-      flash(`${current.cutout_id}: ${defect_type || label}`); skip = 0; await next();
+      const j = await post("/api/label", { target_id: current.cutout_id, label, defect_type });
+      const h = j.hints || {};
+      flash(`${current.cutout_id}: ${defect_type || label}` +
+        `${h.detected === false ? "; DASCH has no detection here" : ""}${h.found === false ? "; no image found near the predicted position" : ""}`);
+      skip = 0; await next();
     } else if (k === " ") { ev.preventDefault(); skip += 1; flash("skipped"); await next(); }
     else if (k === "z") { const j = await post("/api/undo"); flash(j.ok ? `undid ${j.retracted}` : "nothing to undo"); skip = 0; await next(); }
   } catch (e) { flash(`error: ${e.message}`); } finally { busy = false; }

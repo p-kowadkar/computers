@@ -49,6 +49,27 @@ def test_classify(vsx_type, amp, klass):
     assert V.classify(vsx_type, amp) == klass
 
 
+@pytest.mark.parametrize(
+    ("vsx_type", "amp", "kind", "event_amp", "ok"),
+    [
+        ("SRB", 1.3, "dip", 1.219, True),  # amplitude covers the event and the type makes dips
+        ("SRB", 1.3, "long_term", 1.1, True),
+        ("SRB", 1.3, "outburst", 1.0, False),
+        ("EA/SD", 1.96, "dip", 1.576, True),
+        ("EA/SD", 1.96, "long_term", 1.0, False),
+        ("LB", 0.5, "dip", 0.626, False),  # too shallow to explain the event
+        ("NR+ELL", 8.8, "outburst", 3.6, True),
+        ("NR+ELL", 8.8, "long_term", 1.13, False),  # the class is eruptive, not a long-term variable
+        ("ROT", 3.0, "dip", 1.0, False),  # classify rejects it
+        ("EA", None, "dip", 1.0, False),
+        ("SRB", None, "dip", 1.0, False),  # no amplitude, so it cannot be shown to explain the event
+        ("SRB", 1.3, "dip", -1.0, False),
+    ],
+)
+def test_only_a_kept_variable_whose_type_and_amplitude_explain_the_event_is_real(vsx_type, amp, kind, event_amp, ok):
+    assert V.explains_event(vsx_type, amp, kind, event_amp) is ok
+
+
 def test_sexagesimal_and_the_tang_giants():
     ra, dec = V.sexagesimal("08:30:38.5", "+14:07:13")
     assert ra == pytest.approx(127.66042, abs=1e-5) and dec == pytest.approx(14.12028, abs=1e-5)

@@ -44,6 +44,8 @@ def l3_examples(data_dir: str | Path, *, per_family: int = 10, seed: int = 0) ->
         if c.group == "injected":
             truth, cause, source = "real", B.EXPECTED_CAUSE[c.family], "injected"
         elif c.group == "known_variable":
+            if not c.real:
+                continue  # a variable that cannot explain the event is dropped, never relabelled as not real
             truth, cause, source = "real", B.KIND_CAUSE.get(c.family), "known_variable"
         else:
             truth, cause, source = "not_real", None, "constant"

@@ -515,6 +515,8 @@ def cmd_crew(args: argparse.Namespace) -> int:
         return _crew_bench(args)
     if args.action in ("teacher-run", "teacher-sample", "teacher-score"):
         return _crew_teacher(args)
+    if args.action == "plate-shift":
+        return _crew_plate_shift(args)
     if args.action == "compare":
         from computers.crew import run as CR
 
@@ -702,6 +704,27 @@ def _crew_teacher(args: argparse.Namespace) -> int:
     return 0
 
 
+def _crew_plate_shift(args: argparse.Namespace) -> int:
+    from computers.crew import plate_shift as P
+
+    data_dir = Path(args.data_dir)
+    paths = [args.cases] if args.cases else None
+    report = P.report(data_dir, case_paths=paths, base=args.base)
+    out = data_dir / "reports" / "plate-shift.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=1) + "\n")
+    for name, s in report["case_sets"].items():
+        print(name)
+        for group, row in s.items():
+            print(f"  {group}: {row['hit_cases']} of {row['cases']} cases, {row['hit_plates']} plates")
+    p = report["patrol"]
+    print(f"patrol ({p['base']}): {p['hit_cases']} of {p['candidates']} candidates, {p['hit_plates']} plates")
+    for h in p["hits"][:10]:
+        print(f"  {h['candidate_id']} {h['tile']} {h['ref_number']} {h['event_kind']} {h['verdict']}: {[x['plate'] for x in h['hits']]}")
+    print(f"wrote {out}; no trigger was rejected")
+    return 0
+
+
 def _crew_bench(args: argparse.Namespace) -> int:
 
     from computers.crew import l3bench as B
@@ -728,9 +751,10 @@ def _crew_bench(args: argparse.Namespace) -> int:
         if path.exists() and not args.yes:
             print(f"crew: {path} exists; add --yes to replace it")
             return 1
-        cases = B.build_cases(data_dir, per_family=args.per_family, seed=args.seed, exclude=exclude, say=print)
+        info: dict = {}
+        cases = B.build_cases(data_dir, per_family=args.per_family, seed=args.seed, exclude=exclude, info=info, say=print)
         B.save_cases(cases, path, seed=args.seed, per_family=args.per_family, snapshot_digest=SnapshotStore(data_dir).digest(),
-                     excluded_from=args.exclude)  # fmt: skip
+                     excluded_from=args.exclude, build_info=info)  # fmt: skip
         print(f"wrote {len(cases)} cases to {path}")
         return 0
     if not _key_or_offline(args):
@@ -1044,7 +1068,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_crew = sub.add_parser("crew", help="the crew: spike (Maury only), run (the full debate on N candidates), compare (the two bases)")
     p_crew.add_argument("action", choices=["key", "spike", "run", "compare", "bench-build", "bench-run", "bench-decide",
-                                            "teacher-run", "teacher-sample", "teacher-score"])
+                                            "teacher-run", "teacher-sample", "teacher-score", "plate-shift"])
     p_crew.add_argument("--offline", action="store_true", help="for `run` and `bench-run`: saved responses only, no key needed")
     p_crew.add_argument("--arms", default="judge,skeptic,full", help="for `bench-run`")
     p_crew.add_argument("--blocks", default="2,3,4,9", help="for `bench-run`: blocks removed one at a time from the judge arm")

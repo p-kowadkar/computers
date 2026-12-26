@@ -159,6 +159,10 @@
     "decision": "docs/decisions/0006-l1-cleaning-and-detrending.md",
     "value": 3.0
   },
+  "shared_plate_shift_tolerance_mag": {
+    "decision": "docs/decisions/0026-l3-v1-truth-and-checks.md",
+    "value": 0.3
+  },
   "source_split_overlap_max": {
     "decision": "docs/decisions/0006-l1-cleaning-and-detrending.md",
     "value": 0.1

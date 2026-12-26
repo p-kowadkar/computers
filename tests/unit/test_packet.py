@@ -153,3 +153,36 @@ def test_a_verdict_checks_confidence_and_the_rationale_length():
         Verdict.model_validate({**base, "confidence": 1.5})
     with pytest.raises(ValueError, match="80 words"):
         Verdict.model_validate({**base, "rationale": "word " * 81})
+
+
+def test_block_seven_can_be_withheld_without_a_false_no_match_statement():
+    trig, inp = make()
+    plain = P.build_packet(CAND, STAR, trig, inp, v1=True)
+    withheld = P.build_packet(CAND, STAR, trig, inp, v1=True, vsx_withheld=True)
+    assert next(e.payload for e in plain.evidence if e.block == 7)["match"] is False
+    payload = next(e.payload for e in withheld.evidence if e.block == 7)
+    assert payload["withheld"] is True and "match" not in payload
+    assert "no match in the local VSX match table" not in P.render(withheld)
+
+
+def test_the_shared_plate_shift_check_is_report_only_and_needs_a_real_match():
+    years, mag = flat(300, noise=0.05, seed=0)
+    mag[40:52] -= 1.5  # a real 1.5 mag dip on twelve rows, so the event offsets clear the floor
+    curve = make_curve(years, mag)
+    inp = T.prepare(curve)
+    ev = tuple(range(40, 52))
+    trig = T.Trigger("dip", float(inp.year[ev[0]]), float(inp.year[ev[-1]]), 1.5, False, ev, False)
+    ens = {"pool_size": 20, "colour_cut": True, "detrended": True, "reason": None, "n_plates": 1,
+           "abs_offset_median": 1.5, "abs_offset_p95": 1.5, "plates": []}
+    first = P.build_packet(CAND, STAR, trig, inp, v1=True, ensemble=ens)
+    events = [e.payload for e in first.evidence if e.block == 3 and e.kind == "measurement"]
+    ens["plates"] = [{"plate": e["plate"], "offset_mag": e["offset_mag"], "comparisons": 10} for e in events]
+    hit = P.build_packet(CAND, STAR, trig, inp, v1=True, ensemble=ens)
+    assert len(P.shared_shift_hits(hit)) == len({e["plate"] for e in events})
+    assert "shared_plate_shift" not in {e.payload.get("check") for e in hit.evidence}  # not in the packet, so the prompt is unchanged
+    ens["plates"] = [{"plate": e["plate"], "offset_mag": -e["offset_mag"], "comparisons": 10} for e in events]
+    opposite = P.build_packet(CAND, STAR, trig, inp, v1=True, ensemble=ens)
+    assert P.shared_shift_hits(opposite) == ()
+    ens["plates"] = [{"plate": e["plate"], "offset_mag": e["offset_mag"], "comparisons": 2} for e in events]
+    few = P.build_packet(CAND, STAR, trig, inp, v1=True, ensemble=ens)
+    assert P.shared_shift_hits(few) == ()
